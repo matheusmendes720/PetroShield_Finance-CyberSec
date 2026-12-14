@@ -1,662 +1,829 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { 
-  Shield, 
-  Terminal as TerminalIcon, 
-  BarChart3, 
-  Activity, 
-  Settings, 
-  Zap, 
-  Lock, 
+import {
+  Zap,
+  Lock,
   Database,
-  Cpu,
   AlertTriangle,
-  ChevronRight,
-  Menu,
-  X,
   TrendingUp,
   ShieldCheck,
-  Globe
+  Globe,
+  Cpu,
+  Play,
+  CheckCircle2,
+  EyeOff,
 } from 'lucide-react';
 import { Terminal } from './components/Terminal';
-import { ThreatTrendChart, SavingsChart, ScadaHealthChart } from './components/DashboardCharts';
+import {
+  ThreatTrendChart,
+  ScadaHealthChart,
+  OpsThroughputChart,
+  CumulativeRoiChart,
+  TelemetryCostEfficiencyChart,
+  GlobalBreachBenchmarkChart,
+} from './components/DashboardCharts';
 import { Radar } from './components/Radar';
 import { ThreatMap } from './components/ThreatMap';
 import { AgentDetailModal } from './components/AgentDetailModal';
 import { cn } from './lib/utils';
-import { GlowingWidget } from './components/GlowingWidget';
-
-import { ParallaxBackground } from './components/ParallaxBackground';
+import {
+  PETROSHIELD_MODEL,
+  formatCompactMoney,
+  formatMoney,
+  type CurrencyCode,
+  type ScenarioKey,
+} from './data/petroshieldModel.generated';
+import {
+  XR_PROMPT_PRESETS,
+  createSimulatedXrThreat,
+  getAgentProfiles,
+  getExecutiveStats,
+  getInitialThreats,
+  getScadaHealth24h,
+  getVendors,
+  isLocalExpressHost,
+  safeFetchJson,
+  sanitizeXrPrompt,
+  type AgentProfile,
+  type DataEngineMode,
+  type DlpInspectionResult,
+  type ThreatRecord,
+  type VendorRecord,
+} from './lib/dataService';
 
 type Page = 'ops' | 'map' | 'dlp' | 'profit' | 'eval';
 
 export default function App() {
   const [activePage, setActivePage] = useState<Page>('ops');
-  const [selectedAgent, setSelectedAgent] = useState<any>(null);
-  const [stats, setStats] = useState({
-    threatsBlocked: 1248,
-    dataSaves: '4.2 TB',
-    profitSaved: '$12.5M',
-    systemHealth: 99.2,
-    agentEfficiency: 98.5,
-    dlpPrevention: 99.98
-  });
-  const [vendors, setVendors] = useState<any[]>([]);
+  const [scenario, setScenario] = useState<ScenarioKey>('base');
+  const [currency, setCurrency] = useState<CurrencyCode>('BRL');
+  const [engineMode, setEngineMode] = useState<DataEngineMode>('verified-model-engine');
+  const [selectedAgent, setSelectedAgent] = useState<AgentProfile | null>(null);
 
-  const fetchStats = async () => {
-    try {
-      const response = await fetch('/api/stats');
-      const data = await response.json();
-      setStats(prev => ({ ...prev, ...data }));
-    } catch (error) {
-      console.error('Error fetching stats:', error);
-    }
-  };
+  const [vendors, setVendors] = useState<VendorRecord[]>(() => getVendors());
+  const [threats, setThreats] = useState<ThreatRecord[]>(() => getInitialThreats());
+  const [scadaHealth, setScadaHealth] = useState<Array<Record<string, string | number>>>(() =>
+    getScadaHealth24h()
+  );
+  const [extraBlockedCount, setExtraBlockedCount] = useState(0);
+  const [extraAvoidedBRL, setExtraAvoidedBRL] = useState(0);
 
-  const fetchVendors = async () => {
-    try {
-      const response = await fetch('/api/vendors');
-      const data = await response.json();
-      setVendors(data);
-    } catch (error) {
-      console.error('Error fetching vendors:', error);
-    }
-  };
+  // Interactive L7 DLP Sandbox state
+  const [dlpInput, setDlpInput] = useState<string>(XR_PROMPT_PRESETS[0].prompt);
+  const [dlpResult, setDlpResult] = useState<DlpInspectionResult>(() =>
+    sanitizeXrPrompt(XR_PROMPT_PRESETS[0].prompt)
+  );
+
+  const agents = useMemo(() => getAgentProfiles(), []);
+  const stats = useMemo(
+    () => getExecutiveStats(scenario, currency, extraBlockedCount, extraAvoidedBRL),
+    [scenario, currency, extraBlockedCount, extraAvoidedBRL]
+  );
 
   useEffect(() => {
-    fetchStats();
-    fetchVendors();
-    const interval = setInterval(() => {
-      fetchStats();
-      fetchVendors();
-    }, 5000);
-    return () => clearInterval(interval);
+    let active = true;
+    if (!isLocalExpressHost()) return;
+
+    (async () => {
+      const health = await safeFetchJson<{ status: string }>('/api/health');
+      if (!active || health?.status !== 'ok') return;
+      setEngineMode('live-api');
+
+      const [remoteHealth] = await Promise.all([
+        safeFetchJson<Array<Record<string, string | number>>>('/api/charts/scada-health'),
+      ]);
+      if (active && remoteHealth && remoteHealth.length > 0) {
+        setScadaHealth(remoteHealth);
+      }
+      if (active) {
+        setVendors(getVendors());
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
   }, []);
 
-  const NavItem = ({ label, id, active }: { label: string, id: Page, active: boolean }) => (
+  const handleSimulateThreat = async () => {
+    const newThreat = createSimulatedXrThreat();
+    setThreats((prev) => [newThreat, ...prev.slice(0, 19)]);
+    setExtraBlockedCount((c) => c + 1);
+    setExtraAvoidedBRL((v) => v + newThreat.exposureSavedBRL);
+
+    if (engineMode === 'live-api') {
+      await safeFetchJson('/api/threats/simulate', { method: 'POST' });
+    }
+  };
+
+  const handleRunDlpInspection = (promptText = dlpInput) => {
+    const res = sanitizeXrPrompt(promptText);
+    setDlpInput(promptText);
+    setDlpResult(res);
+
+    if (res.leakPrevented) {
+      const entry: ThreatRecord = {
+        id: `DLP-LIVE-${Date.now().toString().slice(-4)}`,
+        timestamp: new Date().toISOString(),
+        type: 'DLP L7 Sandbox · Prompt XR',
+        severity: res.threatScore > 0.85 ? 'critical' : 'warn',
+        status: 'Sanitized',
+        location: 'Bacia de Campos · P-74',
+        assetId: 'P-74',
+        lat: -22.38,
+        lng: -40.32,
+        query: res.sanitized,
+        mitreTechnique: res.mitreTechnique,
+        exposureSavedBRL: res.estimatedExposureSavedBRL,
+        deviceTag: 'PETRO-XR-SANDBOX',
+      };
+      setThreats((prev) => [entry, ...prev.slice(0, 19)]);
+      setExtraBlockedCount((c) => c + 1);
+      setExtraAvoidedBRL((v) => v + res.estimatedExposureSavedBRL);
+    }
+  };
+
+  const handleTerminalDlpTest = (savedBRL: number, sanitizedText: string) => {
+    setExtraBlockedCount((c) => c + 1);
+    setExtraAvoidedBRL((v) => v + savedBRL);
+    setDlpResult(sanitizeXrPrompt(sanitizedText));
+  };
+
+  const NavItem = ({ label, id, active }: { label: string; id: Page; active: boolean }) => (
     <button
       onClick={() => setActivePage(id)}
       className={cn(
-        "px-6 py-3 text-[10px] uppercase tracking-[0.2em] font-bold transition-all duration-500 relative group overflow-hidden",
-        active ? "text-neon-green" : "text-white/30 hover:text-white/60"
+        'px-3.5 py-2 text-[11px] uppercase tracking-widest transition-all duration-300 relative cursor-pointer',
+        active ? 'text-accent-cyan font-semibold' : 'text-white/45 hover:text-white/75'
       )}
     >
-      <span className="relative z-10">{label}</span>
+      {label}
       {active && (
-        <>
-          <motion.div 
-            layoutId="nav-glow"
-            className="absolute inset-0 bg-neon-green/5 blur-md rounded-lg"
-          />
-          <motion.div 
-            layoutId="nav-border"
-            className="absolute bottom-0 left-4 right-4 h-0.5 bg-neon-green shadow-[0_0_15px_#00FF41] z-20"
-          />
-          <motion.div 
-            className="absolute inset-0 bg-gradient-to-r from-transparent via-white/10 to-transparent skew-x-12 -translate-x-full group-hover:animate-sweep"
-            initial={{ left: '-100%' }}
-            animate={{ left: '200%' }}
-            transition={{ duration: 2, repeat: Infinity, ease: "linear" }}
-          />
-        </>
+        <motion.div
+          layoutId="nav-active"
+          className="absolute bottom-0 left-3 right-3 h-0.5 bg-accent-cyan shadow-[0_0_10px_#00f2ff]"
+        />
       )}
-      <div className="absolute inset-0 opacity-0 group-hover:opacity-100 bg-white/5 transition-opacity duration-300 rounded-lg" />
     </button>
   );
 
+  const scData = PETROSHIELD_MODEL.scenarios[scenario];
+
   return (
-    <div className="min-h-screen bg-black text-white font-sans selection:bg-neon-green/30 relative">
-      <ParallaxBackground />
-      
-      <div className="max-w-[1800px] mx-auto p-4 md:p-8 h-screen flex flex-col gap-6 relative z-10">
-        {/* Top bar with system metadata */}
-        <div className="flex justify-between items-center px-4 py-2 text-[9px] uppercase tracking-[0.3em] font-mono text-neon-green/30 border-b border-neon-green/10">
-          <div className="flex gap-8">
-            <span className="flex items-center gap-2">
-              <span className="w-1.5 h-1.5 rounded-full bg-neon-green animate-ping shadow-[0_0_10px_#00FF41]" />
-              Satellite Link: Established
-            </span>
-            <span>Encryption: AES-256 Quantum-Safe</span>
-          </div>
-          <div className="flex gap-8">
-            <span>Server: BR-SAO-04</span>
-            <span>Uptime: 142:22:01</span>
-          </div>
-        </div>
+    <div className="min-h-screen flex bg-bg-dark circuit-bg selection:bg-accent-cyan/30 relative p-3 md:p-4">
+      <div className="absolute inset-0 glow-overlay pointer-events-none z-0" />
 
-        {/* Header / Navigation */}
-        <header className="h-20 flex items-center justify-between px-4 shrink-0 relative">
-          <div className="flex items-center gap-6 relative z-10">
-            <div className="relative group">
-              <div className="absolute inset-0 bg-neon-green blur-lg opacity-20" />
-              <div className="relative bg-black border border-neon-green/30 p-2.5 rounded-xl">
-                <Shield className="w-6 h-6 text-neon-green" />
-              </div>
-            </div>
+      <div className="flex-1 flex flex-col glass-panel rounded-xl border border-glass-border overflow-hidden relative z-10">
+        {/* Header */}
+        <header className="min-h-16 border-b border-white/10 flex flex-wrap items-center justify-between gap-3 px-6 py-2 bg-black/50">
+          <div className="flex items-center gap-3">
+            <div className="w-2 h-2 rounded-full bg-accent-green shadow-[0_0_8px_#39ff14] animate-pulse" />
             <div>
-              <h1 className="text-xl font-black tracking-[8px] text-white flex items-center gap-3">
-                PETROSHIELD <span className="text-white/20 font-light text-xl">|</span> <span className="text-neon-green font-hacker text-2xl uppercase">soc</span>
+              <h1 className="text-base md:text-lg font-bold tracking-[2px] text-white uppercase flex items-center gap-2">
+                PETROSHIELD FINANCE <span className="text-white/20">/</span>{' '}
+                <span className="text-accent-cyan">AXEGUARD SOC</span>
               </h1>
-              <p className="text-[9px] text-white/30 uppercase tracking-[0.3em] font-mono mt-0.5">Formula-1 Level Protection</p>
+              <p className="text-[9px] font-mono text-white/40 uppercase tracking-widest">
+                {engineMode === 'live-api'
+                  ? 'EXPRESS + SQLITE LIVE'
+                  : 'VERIFIED DATA-SCIENCE ENGINE · ZERO MOCK'}
+              </p>
             </div>
           </div>
 
-          <nav className="hidden xl:flex items-center gap-2">
-            <NavItem label="Operations" id="ops" active={activePage === 'ops'} />
+          <nav className="flex items-center gap-1 flex-wrap">
+            <NavItem label="Ops Center" id="ops" active={activePage === 'ops'} />
             <NavItem label="Threat Map" id="map" active={activePage === 'map'} />
-            <NavItem label="Data Loss" id="dlp" active={activePage === 'dlp'} />
-            <NavItem label="Profit Recovery" id="profit" active={activePage === 'profit'} />
-            <NavItem label="AI Evaluation" id="eval" active={activePage === 'eval'} />
+            <NavItem label="DLP & XR" id="dlp" active={activePage === 'dlp'} />
+            <NavItem label="Profit Matrix" id="profit" active={activePage === 'profit'} />
+            <NavItem label="System Eval" id="eval" active={activePage === 'eval'} />
           </nav>
 
-          <div className="flex items-center gap-6 relative z-10">
-            <div className="flex flex-col items-end mr-2">
-              <span className="text-[10px] font-mono text-neon-green font-bold tracking-widest uppercase">LUMEN-7 v4.0</span>
-              <span className="text-[8px] text-white/30 uppercase tracking-widest font-bold">MASTER SENTRY AGENT</span>
+          {/* Scenario & Currency Controls */}
+          <div className="flex items-center gap-3 text-[10px] font-mono">
+            <div className="flex rounded border border-white/15 overflow-hidden bg-black/40">
+              {(['conservative', 'base', 'optimistic'] as ScenarioKey[]).map((key) => (
+                <button
+                  key={key}
+                  onClick={() => setScenario(key)}
+                  className={cn(
+                    'px-2.5 py-1 uppercase transition-colors cursor-pointer',
+                    scenario === key
+                      ? 'bg-accent-cyan/20 text-accent-cyan font-bold'
+                      : 'text-white/40 hover:text-white/70'
+                  )}
+                >
+                  {key === 'conservative' ? 'Cons.' : key === 'base' ? 'Base' : 'Otim.'}
+                </button>
+              ))}
             </div>
-            <div className="w-12 h-12 rounded-xl border border-neon-green/30 flex items-center justify-center bg-neon-green/5 relative group cursor-pointer">
-              <Cpu className="w-6 h-6 text-neon-green" />
-              <div className="absolute inset-0 rounded-xl border border-neon-green/10 border-t-neon-green animate-spin" style={{ animationDuration: '3s' }} />
+            <div className="flex rounded border border-white/15 overflow-hidden bg-black/40">
+              {(['BRL', 'USD'] as CurrencyCode[]).map((c) => (
+                <button
+                  key={c}
+                  onClick={() => setCurrency(c)}
+                  className={cn(
+                    'px-2.5 py-1 uppercase transition-colors cursor-pointer',
+                    currency === c
+                      ? 'bg-accent-green/20 text-accent-green font-bold'
+                      : 'text-white/40 hover:text-white/70'
+                  )}
+                >
+                  {c === 'BRL' ? 'R$' : 'US$'}
+                </button>
+              ))}
             </div>
           </div>
         </header>
 
-        <div className="flex-1 flex gap-6 overflow-hidden">
-          {/* Sidebar Navigation - Technical Info */}
-          <aside className="w-80 p-0 flex flex-col gap-6 shrink-0 overflow-y-auto scrollbar-hide">
-            <GlowingWidget glowColor="rgba(0, 255, 65, 0.2)">
-              <div className="p-6 space-y-2 h-full bg-black/40">
-                <div className="flex justify-between items-end">
-                  <span className="text-[10px] uppercase tracking-widest text-white/30 font-bold">Node Value Analysis</span>
-                  <TrendingUp className="w-4 h-4 text-neon-green" />
-                </div>
-                <div className="text-5xl font-black text-white font-mono tracking-tighter">$13.3M</div>
-                <div className="flex items-center gap-2">
-                  <div className="px-2 py-0.5 rounded bg-neon-green/10 text-[9px] text-neon-green font-bold border border-neon-green/20">
-                    +14.2% QTR
-                  </div>
-                  <span className="text-[9px] text-white/20 uppercase tracking-widest font-mono">Target: $15M</span>
-                </div>
+        <div className="flex-1 flex flex-col lg:flex-row overflow-hidden">
+          {/* Sidebar */}
+          <aside className="w-full lg:w-76 border-b lg:border-b-0 lg:border-r border-white/10 p-6 flex flex-col gap-6 bg-black/25">
+            <div className="space-y-1">
+              <span className="text-[9px] uppercase tracking-widest text-white/45">
+                Perda Evitada 3A ({stats.scenarioLabel})
+              </span>
+              <div className="text-2xl font-bold text-white font-mono">
+                {formatCompactMoney(stats.avoided3YearsBRL, currency)}
               </div>
-            </GlowingWidget>
-
-            <div className="space-y-6">
-              <div className="flex justify-between items-center px-2">
-                <span className="text-[10px] uppercase tracking-widest text-white/30 font-bold">Node Vulnerabilities</span>
-                <AlertTriangle className="w-4 h-4 text-fire-orange animate-pulse shadow-[0_0_8px_#FF6200]" />
-              </div>
-              <div className="space-y-3">
-                {vendors.filter(v => v.riskLevel === 'CRITICAL' || v.riskLevel === 'HIGH').slice(0, 2).map((vendor, i) => (
-                  <GlowingWidget key={vendor.id} delay={i * 0.1} glowColor={vendor.riskLevel === 'CRITICAL' ? "rgba(255, 98, 0, 0.4)" : "rgba(0, 255, 65, 0.2)"}>
-                    <div className="p-4 bg-black/40 group hover:border-fire-orange/30 transition-all duration-300">
-                      <div className="flex justify-between items-start mb-2">
-                        <span className="text-[10px] font-bold text-white group-hover:text-fire-orange transition-colors uppercase tracking-wider">{vendor.name}</span>
-                        <span className={cn(
-                          "text-[8px] px-1.5 py-0.5 rounded font-black border",
-                          vendor.riskLevel === 'CRITICAL' ? "bg-fire-orange/20 border-fire-orange/50 text-fire-orange" : "bg-neon-green/5 border-neon-green/20 text-neon-green/60"
-                        )}>
-                          {vendor.riskLevel}
-                        </span>
-                      </div>
-                      <div className="flex justify-between items-center text-[10px] font-mono">
-                        <span className="text-white/40 italic">Vector Protection</span>
-                        <span className="text-white font-bold">{vendor.riskScore}%</span>
-                      </div>
-                      <div className="mt-2 h-1 bg-white/5 rounded-full overflow-hidden">
-                        <motion.div 
-                          initial={{ width: 0 }}
-                          animate={{ width: `${100 - vendor.riskScore}%` }}
-                          className={cn(
-                            "h-full",
-                            vendor.riskLevel === 'CRITICAL' ? "bg-fire-orange shadow-[0_0_12px_#FF6200]" : "bg-neon-green shadow-[0_0_12px_#00FF41]"
-                          )} 
-                        />
-                      </div>
-                    </div>
-                  </GlowingWidget>
-                ))}
+              <div className="text-[10px] text-accent-green flex items-center gap-1 font-mono">
+                <TrendingUp className="w-3 h-3" /> ROI {stats.roi3Years}× · Payback{' '}
+                {stats.paybackMonths}m
               </div>
             </div>
 
-            <GlowingWidget glowColor="rgba(0, 255, 65, 0.15)">
-              <div className="p-6 relative overflow-hidden group h-full bg-black/40">
-                <div className="absolute top-0 right-0 w-20 h-20 bg-neon-green/5 blur-3xl rounded-full" />
-                <span className="text-[10px] uppercase tracking-widest text-white/30 font-bold relative z-10">Cyber Shield Strength</span>
-                <div className="text-3xl font-black text-white font-mono mt-2 relative z-10">{stats.dlpPrevention}%</div>
-                <Zap className="absolute bottom-4 right-4 w-12 h-12 text-neon-green opacity-5 group-hover:opacity-20 transition-opacity" />
+            <div className="space-y-3">
+              <div className="flex justify-between items-center">
+                <span className="text-[9px] uppercase tracking-widest text-white/45">
+                  Vendor Risk Spotlight
+                </span>
+                <span className="text-[9px] font-mono text-white/35">10k+ cadeia</span>
               </div>
-            </GlowingWidget>
+              <div className="space-y-2">
+                {vendors
+                  .filter((v) => v.riskLevel !== 'LOW')
+                  .slice(0, 3)
+                  .map((vendor) => (
+                    <div
+                      key={vendor.id}
+                      className={cn(
+                        'p-3 rounded-lg border',
+                        vendor.riskLevel === 'CRITICAL'
+                          ? 'bg-accent-red/5 border-accent-red/25'
+                          : 'bg-orange-500/5 border-orange-500/20'
+                      )}
+                    >
+                      <div className="flex justify-between items-start mb-1">
+                        <span className="text-[10px] font-bold text-white uppercase">
+                          {vendor.name}
+                        </span>
+                        <span
+                          className={cn(
+                            'text-[8px] px-1.5 py-0.5 rounded font-bold',
+                            vendor.riskLevel === 'CRITICAL'
+                              ? 'bg-accent-red/20 text-accent-red'
+                              : 'bg-orange-500/20 text-orange-400'
+                          )}
+                        >
+                          {vendor.riskLevel}
+                        </span>
+                      </div>
+                      <div className="text-[9px] text-white/50 font-mono flex justify-between">
+                        <span>Score: {vendor.riskScore}/100</span>
+                        <span>{vendor.contractDisplay}</span>
+                      </div>
+                      {vendor.isSuspended && (
+                        <div className="mt-1.5 text-[8px] text-accent-red animate-pulse flex items-center gap-1 font-mono">
+                          <AlertTriangle className="w-2.5 h-2.5" /> AUTO-SUSPEND TRIGGERED
+                        </div>
+                      )}
+                    </div>
+                  ))}
+              </div>
+            </div>
 
-            <div className="mt-auto space-y-6">
-              <div className="space-y-3 px-2">
-                <div className="flex justify-between text-[11px] uppercase tracking-widest font-mono">
-                  <span className="text-white/30">Agent Latency</span>
-                  <span className="text-terminal-cyan font-bold">42 ms</span>
-                </div>
-                <div className="flex justify-between text-[11px] uppercase tracking-widest font-mono">
-                  <span className="text-white/30">Global Sentry</span>
-                  <span className="text-neon-green font-bold">ACTIVE</span>
-                </div>
+            <div className="p-4 rounded-lg bg-white/3 border-l-2 border-accent-cyan/60 space-y-1">
+              <span className="text-[9px] uppercase tracking-widest text-white/45">
+                DLP L7 Shield &amp; Janela Fechada
+              </span>
+              <div className="text-xl font-bold text-white font-mono">
+                {stats.dlpPreventionPct}%
               </div>
-              
-              <GlowingWidget glowColor="rgba(0, 255, 65, 0.2)">
-                <div className="p-4 bg-black/40 flex flex-col gap-2 h-full">
-                  <div className="flex items-center gap-2">
-                    <div className="w-2 h-2 rounded-full bg-neon-green animate-pulse shadow-[0_0_8px_#00FF41]" />
-                    <span className="text-[10px] font-bold uppercase tracking-widest text-white">Grid Health</span>
-                  </div>
-                  <div className="h-12 flex items-end gap-1">
-                    {Array.from({ length: 15 }).map((_, i) => (
-                      <motion.div 
-                        key={i}
-                        animate={{ height: ['40%', '90%', '60%', '85%', '45%'] }}
-                        transition={{ duration: 2, repeat: Infinity, delay: i * 0.1 }}
-                        className="flex-1 bg-neon-green shadow-[0_0_5px_rgba(0,255,65,0.3)] min-w-[2px]"
-                      />
-                    ))}
-                  </div>
-                </div>
-              </GlowingWidget>
+              <div className="text-[10px] text-accent-cyan font-mono">
+                5,91 TB → 4,17 MB · 90 GB Campos bloqueados
+              </div>
+            </div>
+
+            <div className="mt-auto space-y-2">
+              <div className="flex justify-between text-[9px] uppercase tracking-widest text-white/45">
+                <span>MTTD SOC Agêntico</span>
+                <span className="text-accent-green font-mono">
+                  197d → {stats.mttdAxeguardSeconds}s
+                </span>
+              </div>
+              <div className="h-1.5 w-full bg-white/10 rounded-full overflow-hidden">
+                <div className="h-full w-[99%] bg-accent-green shadow-[0_0_10px_#39ff14]" />
+              </div>
+              <div className="text-[9px] uppercase tracking-widest text-white/50 flex items-center justify-between font-mono">
+                <span className="flex items-center gap-1.5">
+                  <div className="w-1.5 h-1.5 rounded-full bg-accent-green animate-pulse" />
+                  {stats.monthlyThroughputTB} TB/mês
+                </span>
+                <span>180 XR · 4 OT</span>
+              </div>
             </div>
           </aside>
 
           {/* Main Content Area */}
-          <main className="flex-1 p-0 overflow-y-auto scrollbar-hide bg-transparent relative">
-            {/* Visual Ornaments */}
-            <div className="absolute top-0 right-0 p-10 opacity-5 pointer-events-none select-none h-full flex items-center">
-              <div className="[writing-mode:vertical-rl] text-[240px] font-black text-white leading-none tracking-tighter">PETRO</div>
-            </div>
-
+          <main className="flex-1 p-6 md:p-8 overflow-y-auto scrollbar-hide bg-black/10">
             <AnimatePresence mode="wait">
-                  {activePage === 'ops' && (
-                    <motion.div
-                      key="ops"
-                      initial={{ opacity: 0, scale: 0.99 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      exit={{ opacity: 0, scale: 0.99 }}
-                      transition={{ duration: 0.5, ease: "easeOut" }}
-                      className="flex flex-col gap-10 h-full"
-                    >
-                      {/* Dashboard Grid Header */}
-                      <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
-                        <div className="lg:col-span-3 h-[340px]">
-                          <GlowingWidget className="h-full">
-                            <div className="p-8 h-full relative overflow-hidden group">
-                              <div className="flex justify-between items-center mb-6 relative z-10">
-                                <div className="space-y-1">
-                                  <span className="text-[12px] uppercase tracking-[0.3em] text-neon-green font-black">Threat Velocity Index</span>
-                                  <p className="text-[9px] text-white/30 uppercase tracking-widest">Digital Perimeter Metrics // Real-time</p>
-                                </div>
-                                <BarChart3 className="w-5 h-5 text-neon-green/30" />
-                              </div>
-                              <div className="h-44 w-full flex items-end gap-3 px-2 relative z-10">
-                                {[25, 45, 30, 85, 60, 40, 75, 55, 65, 35].map((h, i) => (
-                                  <motion.div 
-                                    key={i} 
-                                    initial={{ height: 0 }}
-                                    animate={{ height: `${h}%` }}
-                                    transition={{ duration: 0.8, delay: i * 0.05 }}
-                                    className={cn(
-                                      "flex-1 rounded-sm transition-all duration-500",
-                                      h > 70 
-                                        ? "bg-gradient-to-t from-fire-orange/40 to-fire-orange shadow-[0_0_20px_#FF6200]" 
-                                        : "bg-gradient-to-t from-neon-green/10 to-neon-green/60 shadow-[0_0_10px_rgba(0,255,65,0.2)]"
-                                    )}
-                                  />
-                                ))}
-                              </div>
-                              <div className="absolute bottom-4 right-4 font-hacker text-[44px] text-white/5 select-none font-black italic tracking-tighter">HEURISTICS_SCAN</div>
-                            </div>
-                          </GlowingWidget>
+              {activePage === 'ops' && (
+                <motion.div
+                  key="ops"
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  className="flex flex-col gap-6"
+                >
+                  <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                    <div className="lg:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-6">
+                      <div className="glass-panel p-5 rounded-lg border-white/5">
+                        <div className="flex justify-between items-center mb-3">
+                          <span className="text-[10px] uppercase tracking-widest text-accent-cyan">
+                            Telemetria (TB) vs Ameaças Neutralizadas
+                          </span>
+                          <span className="text-[9px] font-mono text-accent-green">
+                            ANO 1 · MODELO
+                          </span>
                         </div>
+                        <OpsThroughputChart scenario={scenario} />
+                      </div>
 
-                        <div className="lg:col-span-2 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-1 gap-6 h-[340px]">
-                          <div className="flex gap-6 h-full">
-                            <GlowingWidget className="flex-1" delay={0.1}>
-                              <div className="h-full relative group">
-                                <div className="absolute top-6 left-6 z-10">
-                                  <span className="text-[10px] uppercase tracking-[0.2em] text-terminal-cyan font-black">OT Defensive Perimeter</span>
-                                </div>
-                                <Radar />
-                              </div>
-                            </GlowingWidget>
+                      <div className="glass-panel rounded-lg border-white/5 overflow-hidden relative min-h-[240px]">
+                        <div className="absolute top-4 left-5 z-10">
+                          <span className="text-[10px] uppercase tracking-widest text-accent-cyan">
+                            SCADA Defensive Grid · Campos / Santos
+                          </span>
+                        </div>
+                        <Radar />
+                      </div>
+                    </div>
 
-                            <GlowingWidget className="flex-1" delay={0.2} glowColor="rgba(255, 98, 0, 0.3)">
-                              <div className="p-6 flex flex-col h-full">
-                                <div className="flex justify-between items-center mb-4">
-                                  <span className="text-[10px] uppercase tracking-[0.2em] text-fire-orange font-black">Hot Zone Alerts</span>
-                                  <div className="flex gap-1">
-                                    <div className="w-1.5 h-1.5 rounded-full bg-fire-orange animate-ping" />
-                                  </div>
-                                </div>
-                                <div className="flex-1 space-y-3 overflow-y-auto scrollbar-hide pr-1">
-                                  {[
-                                    { time: '14:22:01', msg: 'ZERO-DAY EXPLOIT AT P-93', type: 'critical' },
-                                    { time: '14:18:55', msg: 'VLAN 40 LEAKAGE', type: 'warn' },
-                                    { time: '14:10:12', msg: 'MASS DECRYPTION TRIG', type: 'critical' },
-                                  ].map((alert, i) => (
-                                    <motion.div 
-                                      key={i} 
-                                      initial={{ opacity: 0, x: 10 }}
-                                      animate={{ opacity: 1, x: 0 }}
-                                      className={cn(
-                                        "p-3 rounded-xl border text-[10px]",
-                                        alert.type === 'critical' ? "bg-fire-orange/10 border-fire-orange/20" : "bg-white/[0.02] border-white/10"
-                                      )}
-                                    >
-                                      <span className="text-fire-orange/60 font-mono block mb-1">[{alert.time}]</span>
-                                      <p className="text-white font-bold uppercase tracking-tight leading-tight">{alert.msg}</p>
-                                    </motion.div>
-                                  ))}
-                                </div>
-                              </div>
-                            </GlowingWidget>
+                    <div className="glass-panel p-5 rounded-lg border-white/5 flex flex-col">
+                      <div className="flex justify-between items-center mb-3">
+                        <span className="text-[10px] uppercase tracking-widest text-accent-cyan">
+                          Live Threat Feed
+                        </span>
+                        <button
+                          onClick={handleSimulateThreat}
+                          className="px-2.5 py-1 rounded bg-accent-red/15 hover:bg-accent-red/25 border border-accent-red/40 text-accent-red text-[9px] uppercase tracking-widest font-mono flex items-center gap-1 cursor-pointer"
+                        >
+                          <Play className="w-2.5 h-2.5" /> Simular Ataque XR
+                        </button>
+                      </div>
+                      <div className="space-y-2.5 overflow-y-auto max-h-[210px] pr-1 scrollbar-hide">
+                        {threats.slice(0, 5).map((alert) => (
+                          <div
+                            key={alert.id}
+                            className={cn(
+                              'p-2.5 rounded border text-[11px]',
+                              alert.severity === 'critical'
+                                ? 'bg-accent-red/10 border-accent-red/30'
+                                : 'bg-white/3 border-white/10'
+                            )}
+                          >
+                            <div className="flex justify-between text-[9px] font-mono text-white/50 mb-0.5">
+                              <span>{alert.location}</span>
+                              <span className="text-accent-green">
+                                +{formatCompactMoney(alert.exposureSavedBRL, currency)}
+                              </span>
+                            </div>
+                            <p className="text-white/90 font-medium truncate">{alert.type}</p>
                           </div>
-                        </div>
-                      </div>
-
-                      {/* Main Data Section */}
-                      <div className="grid grid-cols-1 xl:grid-cols-5 gap-6">
-                        {/* 24h SCADA Health */}
-                        <div className="xl:col-span-3">
-                          <GlowingWidget className="h-full" delay={0.3}>
-                            <div className="p-8 relative overflow-hidden h-full flex gap-10">
-                              <div className="w-40 shrink-0">
-                                <div className="space-y-1">
-                                  <h3 className="text-[20px] font-black uppercase leading-[1.1] text-white">GRID<br/>STABILITY<br/>REPORT</h3>
-                                  <p className="text-[9px] text-white/30 uppercase tracking-[0.1em] mt-3 font-mono leading-relaxed">
-                                    ZONE 7 - DEEP<br/>OCEAN<br/>EXTRACTION
-                                  </p>
-                                </div>
-                                <div className="mt-8 space-y-3 text-[9px] uppercase tracking-[0.2em] font-black">
-                                  <span className="flex items-center gap-2 text-neon-green"><div className="w-2 h-2 rounded-full bg-neon-green" /> FPSO_P93</span>
-                                  <span className="flex items-center gap-2 text-fire-orange"><div className="w-2 h-2 rounded-full bg-fire-orange" /> REPLAN</span>
-                                  <span className="flex items-center gap-2 text-terminal-cyan"><div className="w-2 h-2 rounded-full bg-terminal-cyan" /> REDUC</span>
-                                </div>
-                              </div>
-                              <div className="flex-1 h-[280px]">
-                                <ScadaHealthChart />
-                              </div>
-                            </div>
-                          </GlowingWidget>
-                        </div>
-
-                        {/* Terminal Section */}
-                        <div className="xl:col-span-2 h-full">
-                          <GlowingWidget className="h-full" delay={0.6}>
-                            <Terminal />
-                          </GlowingWidget>
-                        </div>
-                      </div>
-                    </motion.div>
-                  )}
-
-                  {activePage === 'map' && (
-                    <motion.div
-                      key="map"
-                      initial={{ opacity: 0, scale: 0.98 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      exit={{ opacity: 0, scale: 0.98 }}
-                      className="h-full overflow-hidden"
-                    >
-                      <GlowingWidget className="h-full">
-                        <ThreatMap />
-                      </GlowingWidget>
-                    </motion.div>
-                  )}
-
-                  {activePage === 'dlp' && (
-                    <motion.div
-                      key="dlp"
-                      initial={{ opacity: 0, y: 30 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -30 }}
-                      className="space-y-10"
-                    >
-                      <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-                        {[
-                          { label: 'Blocked Exfiltrations', value: '1,248', icon: ShieldCheck, color: 'neon-green' },
-                          { label: 'Secure Endpoints', value: '4,502', icon: Globe, color: 'neon-green' },
-                          { label: 'Encryption Leaks', value: '0.00', icon: Lock, color: 'neon-green' },
-                        ].map((item, i) => (
-                          <GlowingWidget key={i} delay={i * 0.1} className="h-full" glowColor="rgba(0, 255, 65, 0.3)">
-                            <div className="p-10 group relative overflow-hidden h-full">
-                              <div className="absolute top-0 right-0 w-32 h-32 bg-neon-green/5 -mr-10 -mt-10 rounded-full blur-3xl group-hover:bg-neon-green/10 transition-colors" />
-                              <item.icon className={cn("w-10 h-10 mb-8 transition-transform group-hover:scale-110 duration-500", `text-neon-green`)} />
-                              <p className="text-[11px] uppercase tracking-[0.2em] text-white/30 mb-2 font-bold">{item.label}</p>
-                              <p className="text-5xl font-black text-white font-mono tracking-tighter">{item.value}</p>
-                            </div>
-                          </GlowingWidget>
                         ))}
                       </div>
-                      <GlowingWidget>
-                        <div className="p-12 relative overflow-hidden">
-                          <div className="absolute top-0 right-0 p-12 opacity-5 pointer-events-none select-none text-[60px] font-black text-white italic">TRAFFIC_INSPECTION_CORE</div>
-                          <h3 className="text-[14px] font-bold uppercase tracking-[0.4em] text-neon-green mb-12">DLP Detection Surface Index (24h)</h3>
-                          <div className="h-[400px]">
-                            <ThreatTrendChart />
-                          </div>
-                        </div>
-                      </GlowingWidget>
-                    </motion.div>
-                  )}
-
-                  {activePage === 'profit' && (
-                    <motion.div
-                      key="profit"
-                      initial={{ opacity: 0, x: -30 }}
-                      animate={{ opacity: 1, x: 0 }}
-                      exit={{ opacity: 0, x: 30 }}
-                      className="space-y-10"
-                    >
-                      <div className="grid grid-cols-1 xl:grid-cols-2 gap-10">
-                        <GlowingWidget delay={0.1} className="h-full" glowColor="rgba(0, 255, 65, 0.4)">
-                          <div className="p-12 relative overflow-hidden h-full shrink-0">
-                            <h3 className="text-[14px] font-bold uppercase tracking-[0.3em] text-neon-green mb-12 italic">Loss Mitigation Audit</h3>
-                            <div className="h-[450px]">
-                              <SavingsChart />
-                            </div>
-                          </div>
-                        </GlowingWidget>
-                        <div className="space-y-6 flex flex-col justify-center">
-                          {[
-                            { sector: 'SCADA Infrastructure', amount: '$5.2M', trend: '+8.4%', desc: 'Protection of OT pipelines' },
-                            { sector: 'Data Intelligence', amount: '$4.1M', trend: '+12.1%', desc: 'Leak prevention metrics' },
-                            { sector: 'Network Integrity', amount: '$2.1M', trend: '+5.0%', desc: 'Firewall & VPN savings' },
-                            { sector: 'IoT Perimeter', amount: '$1.08M', trend: '+15.2%', desc: 'Smart asset lockdown' },
-                          ].map((item, i) => (
-                            <GlowingWidget key={i} delay={0.2 + i * 0.1}>
-                              <motion.div 
-                                whileHover={{ x: 20 }}
-                                className="p-8 flex justify-between items-center group cursor-pointer"
-                              >
-                                <div className="flex gap-6 items-center">
-                                  <div className="w-2 h-2 rounded-full bg-neon-green shadow-[0_0_10px_#00FF41]" />
-                                  <div>
-                                    <p className="text-[11px] uppercase tracking-[0.2em] text-white font-bold mb-1">{item.sector}</p>
-                                    <p className="text-[10px] text-white/30 uppercase tracking-[0.1em]">{item.desc}</p>
-                                  </div>
-                                </div>
-                                <div className="text-right">
-                                  <p className="text-2xl font-black text-white font-mono tracking-tight">{item.amount}</p>
-                                  <span className="text-neon-green text-[10px] font-mono font-bold tracking-[0.2em]">{item.trend}</span>
-                                </div>
-                              </motion.div>
-                            </GlowingWidget>
-                          ))}
-                        </div>
-                      </div>
-                    </motion.div>
-                  )}
-
-                  {activePage === 'eval' && (
-                    <motion.div
-                      key="eval"
-                      initial={{ opacity: 0, y: 30 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -30 }}
-                      className="space-y-10"
-                    >
-                      {/* Overall Health Summary */}
-                      <GlowingWidget glowColor="rgba(0, 255, 65, 0.4)">
-                        <div className="p-8 flex flex-col md:flex-row justify-between items-center gap-10 relative overflow-hidden">
-                          <div className="absolute top-0 right-0 p-8 opacity-5 pointer-events-none select-none text-[80px] font-black text-white italic tracking-tighter">SUMMARY_VECTOR</div>
-                          <div className="flex gap-10 items-center shrink-0">
-                            <div className="relative">
-                              <svg className="w-32 h-32 transform -rotate-90">
-                                <circle
-                                  cx="64"
-                                  cy="64"
-                                  r="58"
-                                  stroke="currentColor"
-                                  strokeWidth="10"
-                                  fill="transparent"
-                                  className="text-white/5"
-                                />
-                                <motion.circle
-                                  cx="64"
-                                  cy="64"
-                                  r="58"
-                                  stroke="currentColor"
-                                  strokeWidth="10"
-                                  fill="transparent"
-                                  strokeDasharray={364.4}
-                                  initial={{ strokeDashoffset: 364.4 }}
-                                  animate={{ strokeDashoffset: 364.4 * (1 - 0.885) }}
-                                  transition={{ duration: 1.5, ease: "easeOut" }}
-                                  className="text-neon-green shadow-[0_0_15px_#00FF41]"
-                                />
-                              </svg>
-                              <div className="absolute inset-0 flex items-center justify-center flex-col">
-                                <span className="text-3xl font-black text-white font-hacker leading-none">89%</span>
-                                <span className="text-[8px] uppercase tracking-widest text-neon-green font-bold">Health</span>
-                              </div>
-                            </div>
-                            <div className="space-y-2">
-                              <h3 className="text-2xl font-black text-white uppercase tracking-tight">Agent Health Score</h3>
-                              <p className="text-[10px] text-white/40 uppercase tracking-[0.2em] font-medium max-w-xs">
-                                Composite integrity index derived from nodal stability, processing latency, and heuristic accuracy across all active sentry nodes.
-                              </p>
-                            </div>
-                          </div>
-
-                          <div className="flex-1 w-full flex justify-end gap-10 items-center">
-                            {[
-                              { label: 'Mean Efficiency', val: '91.4%' },
-                              { label: 'Uptime Integrity', val: '99.9%' },
-                              { label: 'Threat Accuracy', val: '94.2%' },
-                            ].map((stat, i) => (
-                              <div key={i} className="text-right">
-                                <p className="text-[9px] uppercase tracking-[0.3em] text-white/30 font-bold mb-1">{stat.label}</p>
-                                <p className="text-xl font-black text-white font-mono">{stat.val}</p>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      </GlowingWidget>
-
-                      <div className="grid grid-cols-1 lg:grid-cols-2 gap-10">
-                        <GlowingWidget>
-                          <div className="p-12 relative overflow-hidden">
-                            <h3 className="text-[14px] font-bold uppercase tracking-[0.3em] text-neon-green mb-12">LUMEN-7 Sentry Node Analytics</h3>
-                          <div className="space-y-10">
-                            {[
-                              { name: 'Terminal-Alpha', health: 99.9, status: 'NOMINAL' },
-                              { name: 'Refinery-Unit-04', health: 98.4, status: 'STABLE' },
-                              { name: 'Storage-Cluster', health: 99.2, status: 'NOMINAL' },
-                              { name: 'Offshore-Network-Link', health: 95.7, status: 'STABLE' },
-                            ].map((node, i) => (
-                              <div key={node.name} className="space-y-4">
-                                <div className="flex justify-between text-[11px] font-hacker tracking-[0.2em] uppercase">
-                                  <span className="text-white/60">{node.name}</span>
-                                  <div className="flex gap-4">
-                                    <span className="text-white/30 italic">{node.status}</span>
-                                    <span className="text-neon-green font-bold">{node.health}%</span>
-                                  </div>
-                                </div>
-                                <div className="h-2 w-full bg-white/5 rounded-full overflow-hidden relative">
-                                  <motion.div 
-                                    initial={{ width: 0 }}
-                                    animate={{ width: `${node.health}%` }}
-                                    className="h-full bg-gradient-to-r from-neon-green/20 to-neon-green shadow-[0_0_20px_#00FF4150]"
-                                  />
-                                  <div className="absolute inset-0 bg-white/5 flex gap-[1px]">
-                                    {Array.from({ length: 50 }).map((_, j) => (
-                                      <div key={j} className="flex-1 border-r border-black/20" />
-                                    ))}
-                                  </div>
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      </GlowingWidget>
-                      
-                      <GlowingWidget glowColor="rgba(0, 255, 65, 0.4)">
-                        <div className="p-12 relative flex flex-col h-full">
-                          <h3 className="text-[14px] font-bold uppercase tracking-[0.3em] text-neon-green mb-12">Agent Performance Vector</h3>
-                          <div className="grid grid-cols-2 gap-6 flex-1">
-                            {[
-                              { label: 'DLP_AGENT_01', status: 'OPTIMAL', score: 0.98, type: 'green' },
-                              { label: 'SCADA_GUARD_04', status: 'STABLE', score: 0.89, type: 'green' },
-                              { label: 'NET_SCAN_02', status: 'OPTIMAL', score: 0.95, type: 'green' },
-                              { label: 'SENTRY_EYE_09', status: 'CALIBRATING', score: 0.72, type: 'green' },
-                            ].map((agent, i) => (
-                              <motion.div 
-                                key={i} 
-                                whileHover={{ y: -10, backgroundColor: 'rgba(0,255,65,0.05)' }}
-                                onClick={() => setSelectedAgent(agent)}
-                                className="p-8 rounded-[30px] bg-neon-green/[0.02] border border-neon-green/10 cursor-pointer flex flex-col justify-between group transition-all"
-                              >
-                                <div>
-                                  <p className="text-[10px] font-mono text-neon-green/40 mb-3 tracking-widest">{agent.label}</p>
-                                  <span className="text-lg font-black tracking-widest text-neon-green">{agent.status}</span>
-                                </div>
-                                <div className="mt-8 flex items-end justify-between">
-                                  <div className="flex -space-x-1">
-                                    {Array.from({ length: 5 }).map((_, j) => (
-                                      <div key={j} className={cn("w-2 h-2 rounded-full border border-black shadow-[0_0_5px_#00FF4150] transition-colors", j < Math.ceil(agent.score * 5) ? "bg-neon-green" : "bg-neon-green/10")} />
-                                    ))}
-                                  </div>
-                                  <span className="text-2xl font-black font-hacker text-neon-green">
-                                    {(agent.score * 100).toFixed(0)}%
-                                  </span>
-                                </div>
-                              </motion.div>
-                            ))}
-                          </div>
-                        </div>
-                      </GlowingWidget>
                     </div>
-                  </motion.div>
-                )}
-                </AnimatePresence>
-              </main>
-            </div>
-          </div>
+                  </div>
 
-        {/* Global Footer Meta */}
-        <div className="h-6 flex items-center justify-between px-10 glass-thick rounded-b-xl border border-t-0 border-white/5 z-20">
-          <div className="flex gap-10 text-[8px] uppercase tracking-[0.2em] font-mono font-bold">
-            <span className="text-neon-green">Status: Online</span>
-            <span className="text-white/30">CPU: 14%</span>
-            <span className="text-white/30">RAM: 4.2GB / 16GB</span>
-            <span className="text-white/30">IO: 1.2GB/s</span>
-          </div>
-          <div className="flex gap-4 items-center">
-            <div className="flex gap-0.5">
-              {[1, 2, 3, 4, 5, 6, 7].map(i => (
-                <div key={i} className={cn("w-1 h-2", i < 5 ? "bg-neon-green" : "bg-white/10")} />
-              ))}
-            </div>
-            <span className="text-[8px] font-mono text-white/30 uppercase tracking-[0.2em]">Sentry Sync: Nominal</span>
-          </div>
+                  <div className="glass-panel p-6 rounded-lg border-white/5">
+                    <div className="flex flex-wrap justify-between items-center gap-2 mb-4">
+                      <span className="text-[10px] uppercase tracking-widest text-accent-cyan">
+                        Integridade SCADA &amp; Ativos Críticos Petrobras (24h)
+                      </span>
+                      <span className="text-[9px] font-mono text-white/40">
+                        P-74 CAMPOS · FPSO P-93 · REPLAN · REDUC
+                      </span>
+                    </div>
+                    <ScadaHealthChart data={scadaHealth} />
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div className="glass-panel p-4 rounded-lg border-accent-cyan/20 flex items-center gap-4">
+                      <div className="w-10 h-10 rounded bg-accent-cyan/10 flex items-center justify-center">
+                        <Zap className="w-5 h-5 text-accent-cyan" />
+                      </div>
+                      <div>
+                        <p className="text-[9px] uppercase tracking-widest text-white/45">
+                          Custo por TB (vs SIEM -83,2%)
+                        </p>
+                        <p className="text-lg font-bold text-white font-mono">
+                          {formatMoney(stats.costPerTbBRL, currency)}/TB
+                        </p>
+                      </div>
+                    </div>
+                    <div className="glass-panel p-4 rounded-lg border-accent-green/20 flex items-center gap-4">
+                      <div className="w-10 h-10 rounded bg-accent-green/10 flex items-center justify-center">
+                        <Lock className="w-5 h-5 text-accent-green" />
+                      </div>
+                      <div>
+                        <p className="text-[9px] uppercase tracking-widest text-white/45">
+                          Ameaças Neutralizadas (3A)
+                        </p>
+                        <p className="text-lg font-bold text-white font-mono">
+                          {stats.threatsNeutralized3Y.toLocaleString('pt-BR')}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="glass-panel p-4 rounded-lg border-accent-red/20 flex items-center gap-4">
+                      <div className="w-10 h-10 rounded bg-accent-red/10 flex items-center justify-center">
+                        <Database className="w-5 h-5 text-accent-red" />
+                      </div>
+                      <div>
+                        <p className="text-[9px] uppercase tracking-widest text-white/45">
+                          Conformidade LGPD &amp; ANP 882
+                        </p>
+                        <p className="text-lg font-bold text-white font-mono">ENFORCED · 0 LEAKS</p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <Terminal
+                    scenario={scenario}
+                    currency={currency}
+                    latestThreat={threats[0]}
+                    onDlpTestExecuted={handleTerminalDlpTest}
+                  />
+                </motion.div>
+              )}
+
+              {activePage === 'map' && (
+                <motion.div
+                  key="map"
+                  initial={{ opacity: 0, scale: 0.98 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.98 }}
+                  className="h-full"
+                >
+                  <ThreatMap
+                    threats={threats}
+                    currency={currency}
+                    onSimulate={handleSimulateThreat}
+                  />
+                </motion.div>
+              )}
+
+              {activePage === 'dlp' && (
+                <motion.div
+                  key="dlp"
+                  initial={{ opacity: 0, y: 16 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -16 }}
+                  className="space-y-6"
+                >
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+                    <div className="glass-panel p-5 rounded-lg border-white/5">
+                      <ShieldCheck className="w-5 h-5 text-accent-cyan mb-3" />
+                      <p className="text-[10px] uppercase tracking-widest text-white/45 mb-1">
+                        Frota XR Protegida
+                      </p>
+                      <p className="text-2xl font-bold text-white font-mono">
+                        {PETROSHIELD_MODEL.telemetryUnitEconomics.xrFleetTotalUnits} Wearables
+                      </p>
+                      <p className="text-[10px] text-accent-cyan font-mono mt-1">
+                        {PETROSHIELD_MODEL.telemetryUnitEconomics.xrSubtotal.monthlyTB} TB/mês
+                        inspecionados
+                      </p>
+                    </div>
+                    <div className="glass-panel p-5 rounded-lg border-white/5">
+                      <Globe className="w-5 h-5 text-accent-green mb-3" />
+                      <p className="text-[10px] uppercase tracking-widest text-white/45 mb-1">
+                        Volume Total XR + OT/SCADA
+                      </p>
+                      <p className="text-2xl font-bold text-white font-mono">
+                        {stats.monthlyThroughputTB} TB/mês
+                      </p>
+                      <p className="text-[10px] text-accent-green font-mono mt-1">
+                        {PETROSHIELD_MODEL.telemetryUnitEconomics.combinedThroughput.annualTB} TB/ano
+                      </p>
+                    </div>
+                    <div className="glass-panel p-5 rounded-lg border-white/5">
+                      <Lock className="w-5 h-5 text-accent-red mb-3" />
+                      <p className="text-[10px] uppercase tracking-widest text-white/45 mb-1">
+                        Vazamentos Não Mascarados
+                      </p>
+                      <p className="text-2xl font-bold text-white font-mono">0 GB</p>
+                      <p className="text-[10px] text-white/50 font-mono mt-1">
+                        90 GB Bacia de Campos mitigados na Camada 3
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Interactive Live L7 DLP Prompt Sandbox */}
+                  <div className="glass-panel p-6 rounded-lg border-accent-cyan/30 space-y-4">
+                    <div className="flex flex-wrap justify-between items-center gap-3">
+                      <div>
+                        <h3 className="text-xs uppercase tracking-widest text-accent-cyan font-bold flex items-center gap-2">
+                          <EyeOff className="w-4 h-4" /> Sandbox Ao Vivo · Proxy DLP Camada 7
+                        </h3>
+                        <p className="text-[11px] text-white/55 mt-0.5">
+                          Teste a sanitização em tempo real antes do envio para o Enclave Privado de IA:
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        {XR_PROMPT_PRESETS.map((preset) => (
+                          <button
+                            key={preset.id}
+                            onClick={() => handleRunDlpInspection(preset.prompt)}
+                            className="px-2.5 py-1 rounded bg-white/5 hover:bg-accent-cyan/15 border border-white/15 hover:border-accent-cyan/40 text-[10px] font-mono text-white/80 cursor-pointer transition-all"
+                          >
+                            {preset.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col md:flex-row gap-3">
+                      <input
+                        type="text"
+                        value={dlpInput}
+                        onChange={(e) => setDlpInput(e.target.value)}
+                        className="flex-1 bg-black/60 border border-white/15 rounded px-4 py-2.5 text-xs font-mono text-white outline-none focus:border-accent-cyan"
+                        placeholder="Digite um comando ou prompt de voz XR..."
+                      />
+                      <button
+                        onClick={() => handleRunDlpInspection(dlpInput)}
+                        className="px-5 py-2.5 rounded bg-accent-cyan/20 hover:bg-accent-cyan/30 border border-accent-cyan/50 text-accent-cyan text-xs font-mono uppercase tracking-widest font-bold cursor-pointer"
+                      >
+                        Inspecionar no Proxy L7
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div className="p-4 rounded bg-accent-red/5 border border-accent-red/25">
+                        <span className="text-[9px] uppercase tracking-widest text-accent-red font-mono block mb-1">
+                          Prompt Bruto (Óculos XR)
+                        </span>
+                        <p className="text-xs font-mono text-white/90 break-words">
+                          {dlpResult.original}
+                        </p>
+                      </div>
+                      <div className="p-4 rounded bg-accent-green/5 border border-accent-green/25">
+                        <div className="flex justify-between items-center mb-1">
+                          <span className="text-[9px] uppercase tracking-widest text-accent-green font-mono">
+                            Saída Sanitizada (Enviada ao Enclave)
+                          </span>
+                          <span className="text-[9px] font-mono text-accent-cyan">
+                            {dlpResult.redactionCount} máscaras ·{' '}
+                            {formatCompactMoney(dlpResult.estimatedExposureSavedBRL, currency)} salvo
+                          </span>
+                        </div>
+                        <p className="text-xs font-mono text-accent-green break-words">
+                          {dlpResult.sanitized}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                    <div className="glass-panel p-6 rounded-lg border-white/5">
+                      <h3 className="text-[11px] uppercase tracking-widest text-accent-cyan mb-4">
+                        Detecção &amp; Sanitização L7 (12 Meses)
+                      </h3>
+                      <ThreatTrendChart scenario={scenario} />
+                    </div>
+                    <div className="glass-panel p-6 rounded-lg border-white/5 space-y-3">
+                      <h3 className="text-[11px] uppercase tracking-widest text-accent-cyan mb-2">
+                        Frota de Wearables XR Monitorada (180 Unidades)
+                      </h3>
+                      {PETROSHIELD_MODEL.telemetryUnitEconomics.xrFleet.map((xr) => (
+                        <div
+                          key={xr.deviceType}
+                          className="p-3.5 rounded bg-white/3 border border-white/10 flex justify-between items-center gap-4"
+                        >
+                          <div>
+                            <p className="text-xs font-bold text-white">
+                              {xr.deviceType}{' '}
+                              <span className="text-accent-cyan font-mono">({xr.units} un.)</span>
+                            </p>
+                            <p className="text-[10px] text-white/55 mt-0.5">{xr.workload}</p>
+                          </div>
+                          <div className="text-right font-mono shrink-0">
+                            <p className="text-xs font-bold text-accent-green">
+                              {xr.monthlyTB} TB/mês
+                            </p>
+                            <p className="text-[9px] text-white/40">{xr.dailyGB} GB/dia</p>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </motion.div>
+              )}
+
+              {activePage === 'profit' && (
+                <motion.div
+                  key="profit"
+                  initial={{ opacity: 0, y: 16 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -16 }}
+                  className="space-y-6"
+                >
+                  {/* 6-KPI Executive Strip */}
+                  <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
+                    {[
+                      {
+                        label: 'TCO 3 Anos',
+                        value: formatCompactMoney(scData.tco3YearsBRL, currency),
+                        sub: 'Setup + OPEX 36m',
+                        accent: 'text-accent-cyan',
+                      },
+                      {
+                        label: 'Perdas Evitadas 3A',
+                        value: formatCompactMoney(stats.avoided3YearsBRL, currency),
+                        sub: `EAL ${formatCompactMoney(scData.ealAnnualBRL, currency)}/ano`,
+                        accent: 'text-accent-green',
+                      },
+                      {
+                        label: 'Benefício Líquido',
+                        value: formatCompactMoney(stats.netBenefit3YearsBRL, currency),
+                        sub: 'EAL 3A - TCO 3A',
+                        accent: 'text-white',
+                      },
+                      {
+                        label: 'VPL / NPV (12%)',
+                        value: formatCompactMoney(scData.npv12PctBRL, currency),
+                        sub: 'Fluxo descontado exato',
+                        accent: 'text-accent-green',
+                      },
+                      {
+                        label: 'ROI Realizado / Exp.',
+                        value: `${scData.roi3Years}× / ${stats.exposureRoiY1}×`,
+                        sub: '3A TCO vs Exp. Ano 1',
+                        accent: 'text-accent-cyan',
+                      },
+                      {
+                        label: 'Payback',
+                        value: `${scData.paybackMonths} meses`,
+                        sub: `${scData.singleIncidentPaybackDays}d em 1 incidente`,
+                        accent: 'text-yellow-400',
+                      },
+                    ].map((kpi) => (
+                      <div key={kpi.label} className="glass-panel p-4 rounded-lg border-white/10">
+                        <p className="text-[9px] uppercase tracking-widest text-white/45">
+                          {kpi.label}
+                        </p>
+                        <p className={cn('text-lg font-bold font-mono mt-1', kpi.accent)}>
+                          {kpi.value}
+                        </p>
+                        <p className="text-[9px] text-white/45 font-mono mt-1">{kpi.sub}</p>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Chart 1: Cumulative Avoided Loss vs TCO vs Legacy SIEM */}
+                  <div className="glass-panel p-6 rounded-lg border-white/5">
+                    <div className="flex flex-wrap justify-between items-center gap-2 mb-4">
+                      <div>
+                        <h3 className="text-xs uppercase tracking-widest text-accent-cyan font-bold">
+                          Curva Diagnóstica &amp; Prognóstica (36 Meses) — Retorno sobre Infraestrutura
+                        </h3>
+                        <p className="text-[10px] text-white/50">
+                          Cruzamento do payback em ~2,3 meses vs custo acumulado AxeGuard e SIEM legado
+                        </p>
+                      </div>
+                      <span className="text-[10px] font-mono text-accent-green">
+                        Break-even: EAL ≥{' '}
+                        {formatCompactMoney(
+                          PETROSHIELD_MODEL.sensitivity2D.breakevenAnnualEalBRL,
+                          currency
+                        )}
+                        /ano
+                      </span>
+                    </div>
+                    <CumulativeRoiChart scenario={scenario} currency={currency} />
+                  </div>
+
+                  {/* Charts 2 & 3 */}
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                    <div className="glass-panel p-6 rounded-lg border-white/5">
+                      <h3 className="text-[11px] uppercase tracking-widest text-accent-cyan mb-1">
+                        Volume de Dados por Setor Crítico &amp; Frota XR (43,92 TB/mês)
+                      </h3>
+                      <p className="text-[10px] text-white/45 mb-4">
+                        Custo unitário {formatMoney(stats.costPerTbBRL, currency)}/TB (−83,2% vs SIEM
+                        legado)
+                      </p>
+                      <TelemetryCostEfficiencyChart />
+                    </div>
+
+                    <div className="glass-panel p-6 rounded-lg border-white/5">
+                      <h3 className="text-[11px] uppercase tracking-widest text-accent-cyan mb-1">
+                        Benchmark Histórico de Breaches vs Investimento Ano 1
+                      </h3>
+                      <p className="text-[10px] text-white/45 mb-4">
+                        Prejuízos reais verificados (Campos, Colonial, Norsk Hydro, SolarWinds, NotPetya)
+                      </p>
+                      <GlobalBreachBenchmarkChart currency={currency} />
+                    </div>
+                  </div>
+                </motion.div>
+              )}
+
+              {activePage === 'eval' && (
+                <motion.div
+                  key="eval"
+                  initial={{ opacity: 0, y: 16 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -16 }}
+                  className="grid grid-cols-1 lg:grid-cols-2 gap-6"
+                >
+                  <div className="glass-panel p-6 rounded-lg border-white/5 space-y-5">
+                    <div>
+                      <h3 className="text-[11px] uppercase tracking-widest text-accent-cyan">
+                        Integridade dos Ativos Críticos Petrobras
+                      </h3>
+                      <p className="text-[10px] text-white/45 mt-0.5">
+                        MTTD reduzido de 197 dias (global) / 322 dias (BR) para 12 segundos
+                      </p>
+                    </div>
+                    <div className="space-y-5">
+                      {PETROSHIELD_MODEL.petrobrasAssets.map((asset, i) => (
+                        <div key={asset.id} className="space-y-1.5">
+                          <div className="flex justify-between text-[10px] font-mono">
+                            <span className="text-white/80">
+                              {asset.name} ({asset.xrDevices} XR · {asset.dailyGB} GB/dia)
+                            </span>
+                            <span className="text-accent-green">{asset.baselineHealth}%</span>
+                          </div>
+                          <div className="h-1.5 w-full bg-white/5 rounded-full overflow-hidden">
+                            <motion.div
+                              initial={{ width: 0 }}
+                              animate={{ width: `${asset.baselineHealth}%` }}
+                              transition={{ delay: i * 0.08, duration: 0.7 }}
+                              className="h-full bg-accent-cyan shadow-[0_0_10px_rgba(0,242,255,0.5)]"
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="p-4 rounded bg-white/3 border border-white/10 space-y-1.5">
+                      <p className="text-[10px] uppercase tracking-widest text-accent-green font-mono flex items-center gap-1.5">
+                        <CheckCircle2 className="w-3.5 h-3.5" /> Fontes Auditáveis &amp; Transparência TCC
+                      </p>
+                      <p className="text-[10px] text-white/60 leading-relaxed">
+                        Métricas públicas (IBM Cost of a Data Breach, IBM X-Force 62%, Everest/SA
+                        Exploration 90 GB, CISA) separadas explicitamente dos parâmetros econométricos
+                        calculados em <span className="font-mono text-accent-cyan">build_financial_model.py</span>.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="glass-panel p-6 rounded-lg border-white/5">
+                    <h3 className="text-[11px] uppercase tracking-widest text-accent-cyan mb-4">
+                      6 Agentes LangGraph do SOC Agêntico (Clique para Auditar)
+                    </h3>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                      {agents.map((agent) => (
+                        <div
+                          key={agent.id}
+                          onClick={() => setSelectedAgent(agent)}
+                          className="p-4 rounded-lg bg-white/3 border border-white/10 hover:border-accent-cyan/50 transition-all cursor-pointer group"
+                        >
+                          <div className="flex justify-between items-center mb-1.5">
+                            <Cpu className="w-4 h-4 text-accent-cyan group-hover:scale-110 transition-transform" />
+                            <span className="text-[9px] text-accent-green font-mono font-bold">
+                              {agent.status}
+                            </span>
+                          </div>
+                          <p className="text-xs font-bold text-white font-mono">{agent.label}</p>
+                          <p className="text-[10px] text-white/50 mt-0.5 line-clamp-1">{agent.role}</p>
+                          <div className="flex justify-between text-[9px] text-white/40 font-mono mt-2">
+                            <span>{(agent.score * 100).toFixed(1)}%</span>
+                            <span>{agent.latencyMs} ms</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </main>
         </div>
+      </div>
 
-      <AgentDetailModal 
-        agent={selectedAgent} 
-        onClose={() => setSelectedAgent(null)} 
-      />
+      <AgentDetailModal agent={selectedAgent} onClose={() => setSelectedAgent(null)} />
     </div>
   );
 }

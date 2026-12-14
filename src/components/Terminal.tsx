@@ -1,7 +1,16 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Terminal as TerminalIcon, ChevronRight, Cpu, ShieldAlert, Zap } from 'lucide-react';
 import { cn } from '../lib/utils';
+import {
+  formatCompactMoney,
+  type CurrencyCode,
+  type ScenarioKey,
+} from '../data/petroshieldModel.generated';
+import {
+  getExecutiveStats,
+  sanitizeXrPrompt,
+  type ThreatRecord,
+} from '../lib/dataService';
 
 interface LogEntry {
   id: string;
@@ -10,180 +19,152 @@ interface LogEntry {
   message: string;
 }
 
-export const Terminal: React.FC = () => {
+interface TerminalProps {
+  scenario: ScenarioKey;
+  currency: CurrencyCode;
+  latestThreat?: ThreatRecord;
+  onDlpTestExecuted?: (savedBRL: number, sanitizedText: string) => void;
+}
+
+export const Terminal: React.FC<TerminalProps> = ({
+  scenario,
+  currency,
+  latestThreat,
+  onDlpTestExecuted,
+}) => {
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [input, setInput] = useState('');
   const scrollRef = useRef<HTMLDivElement>(null);
+  const seenThreatIdRef = useRef<string | null>(null);
 
   const addLog = (message: string, type: LogEntry['type'] = 'info') => {
-    const newLog: LogEntry = {
-      id: Math.random().toString(36).substr(2, 9),
-      timestamp: new Date().toLocaleTimeString(),
-      type,
-      message,
-    };
-    setLogs((prev) => [...prev.slice(-100), newLog]);
+    setLogs((prev) => [
+      ...prev.slice(-60),
+      {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        timestamp: new Date().toLocaleTimeString(),
+        type,
+        message,
+      },
+    ]);
   };
 
   useEffect(() => {
-    addLog('PETROSHIELD v2047.0.1 - KERNEL INITIALIZED', 'info');
-    addLog('AUTHENTICATING AGENT: LUMEN-7...', 'info');
-    addLog('SYSCALL: mprotect(OT_SEGMENT, PROT_READ|PROT_EXEC)... SUCCESS', 'success');
-    addLog('ANOMALY DETECTED: SCADA NODE 492 - PRESSURE VARIANCE', 'warn');
-    addLog('AXEGUARD PROTOCOL: STANDBY', 'agent');
-    
-    const fetchAuditLogs = async () => {
-      try {
-        const response = await fetch('/api/threats');
-        const data = await response.json();
-        const latest = data[0];
-        if (latest) {
-          if (latest.type === "DLP Breach Attempt") {
-            addLog(`>> ALERT: LEAK PREVENTED AT ${latest.location.toUpperCase()}`, 'warn');
-            addLog(`>> REDACTED: "${latest.query}"`, 'agent');
-            addLog(`>> THREAT SCORE: ${latest.severity.toUpperCase()} [BLOCKED]`, 'error');
-          } else {
-            addLog(`>> QUERY LOG: ${latest.location} -> ${latest.query}`, 'info');
-          }
-        }
-      } catch (error) {
-        console.error('Error fetching audit logs:', error);
-      }
-    };
-
-    const interval = setInterval(fetchAuditLogs, 8000);
-    return () => clearInterval(interval);
+    addLog('Supervisor LangGraph · AxeGuard SOC Engine ONLINE (MTTD alvo: 12s)', 'info');
+    addLog('Monitorando 180 Wearables XR + 4 Zonas Críticas (43,92 TB/mês)', 'agent');
+    addLog('Proxy DLP L7 (Regex O&G + NLP): ENFORCED · VNet Enclave Privado', 'success');
+    addLog('Dica: digite "help", "status", "agent-eval" ou "dlp-test Plataforma P-74 senha 1234"', 'info');
   }, []);
 
   useEffect(() => {
+    if (!latestThreat || latestThreat.id === seenThreatIdRef.current) return;
+    seenThreatIdRef.current = latestThreat.id;
+    addLog(
+      `[AXEGUARD ${latestThreat.status.toUpperCase()}] ${latestThreat.location} · ${latestThreat.mitreTechnique}`,
+      latestThreat.severity === 'critical' ? 'warn' : 'agent'
+    );
+    addLog(`[SANITIZED] ${latestThreat.query}`, 'success');
+  }, [latestThreat]);
+
+  useEffect(() => {
     if (scrollRef.current) {
-      scrollRef.current.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
+      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
   }, [logs]);
 
   const handleCommand = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!input.trim()) return;
+    const raw = input.trim();
+    if (!raw) return;
 
-    addLog(`usr@petroshield:~$ ${input}`, 'info');
-    
-    const cmd = input.toLowerCase().trim();
-    if (cmd === 'help') {
-      addLog('AVAIL: help, status, scan, scan-scada-details, clear, shutdown', 'info');
-    } else if (cmd === 'status') {
-      addLog('SYSTEM: NOMINAL', 'success');
-      addLog('DLP SHIELD: 100% ENFORCED', 'success');
-      addLog('PROFIT RECOVERY: $42.4K YTD', 'agent');
-    } else if (cmd === 'scan') {
-      addLog('INITIATING HEURISTIC SCAN...', 'warn');
-      setTimeout(() => addLog('SCAN CLEAN: NO ACTIVE INTRUSIONS', 'success'), 1500);
-    } else if (cmd === 'scan-scada-details') {
-      addLog('DECOMPILING SCADA PACKETS...', 'agent');
-      
-      const findings = [
-        { time: 500, msg: 'MAPPING NODE TOPOLOGY: P-93 (ZONE_ALFA)...', type: 'info' },
-        { time: 1000, msg: 'AIRGAP VERIFIED: 99.8% ISOLATION', type: 'success' },
-        { time: 1500, msg: 'OUTDATED FIRMWARE: UNIT_0x4F (v2.1) -> REPLACING SCRIPT...', type: 'warn' },
-        { time: 2000, msg: 'SEGMENTATION LEAK: IT/OT CROSS-TALK ON VLAN 40', type: 'error' },
-        { time: 2500, msg: 'DEPLOYING FIREWALL RULE 4721... APPLIED', type: 'success' },
-        { time: 3000, msg: 'SCAN TERMINATED. NETWORK RE-STABILIZED.', type: 'agent' },
-      ];
+    addLog(`soc@petroshield:~$ ${raw}`, 'info');
+    const lower = raw.toLowerCase();
 
-      findings.forEach(f => {
-        setTimeout(() => addLog(f.msg, f.type as LogEntry['type']), f.time);
-      });
-    } else if (cmd === 'clear') {
+    if (lower === 'help') {
+      addLog(
+        'Comandos: help | status | scan | agent-eval | dlp-test <prompt> | clear',
+        'info'
+      );
+    } else if (lower === 'status') {
+      const s = getExecutiveStats(scenario, currency);
+      addLog(
+        `Cenário: ${s.scenarioLabel} | TCO 3A: ${formatCompactMoney(s.tco3YearsBRL, currency)} | Perdas Evitadas 3A: ${formatCompactMoney(s.avoided3YearsBRL, currency)}`,
+        'success'
+      );
+      addLog(
+        `ROI Realizado: ${s.roi3Years}x | ROI Exposição: ${s.exposureRoiY1}x | Payback: ${s.paybackMonths} meses | Volume: ${s.monthlyThroughputTB} TB/mês`,
+        'agent'
+      );
+    } else if (lower === 'scan') {
+      addLog('Varrendo P-74 Campos, FPSO P-93 Santos, REPLAN, REDUC + 180 XR...', 'warn');
+      addLog('Varredura concluída: 0 vazamentos não mascarados · 100% binding TPM 2.0 ativo.', 'success');
+    } else if (lower === 'agent-eval') {
+      addLog('6 Agentes LangGraph ativos: Supervisor, Edge_DLP (14ms), Threat_Hunter, RAG_Intel, Recovery_Engine, CLevel_Reporter.', 'agent');
+      addLog('MTTD comparado: 197d Global / 322d Brasil -> 12s PetroShield AxeGuard.', 'success');
+    } else if (lower.startsWith('dlp-test')) {
+      const payload = raw.slice('dlp-test'.length).trim() || 'Qual a pressão do poço Tupi na Plataforma P-74? Senha petro2026';
+      const result = sanitizeXrPrompt(payload);
+      addLog(`[DLP L7 INPUT] ${result.original}`, 'warn');
+      addLog(`[DLP L7 MASKED] ${result.sanitized}`, 'success');
+      addLog(
+        `Redações: ${result.redactionCount} (${result.matchedRules.join(', ') || 'CLEAN'}) · Exposição salva: ${formatCompactMoney(result.estimatedExposureSavedBRL, currency)}`,
+        'agent'
+      );
+      if (result.leakPrevented && onDlpTestExecuted) {
+        onDlpTestExecuted(result.estimatedExposureSavedBRL, result.sanitized);
+      }
+    } else if (lower === 'clear') {
       setLogs([]);
-    } else if (cmd === 'shutdown') {
-      addLog('CRITICAL: SHUTDOWN COMMAND IGNORED BY LUMEN-7 SENTRY', 'error');
     } else {
-      addLog(`ERR: COMMAND "${cmd}" NOT FOUND`, 'error');
+      addLog(`Comando não reconhecido: "${raw}". Digite "help".`, 'error');
     }
 
     setInput('');
   };
 
   return (
-    <div className="flex flex-col h-full bg-black/40">
-      <div className="px-6 py-3 bg-white/[0.03] border-b border-white/5 flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <TerminalIcon className="w-5 h-5 text-neon-green" />
-          <span className="text-[11px] font-bold text-neon-green uppercase tracking-[0.2em] font-hacker animate-pulse">
-            Root Terminal - LUMEN-7 Sentry
-          </span>
-        </div>
-        <div className="flex gap-2">
-          <div className="w-2.5 h-2.5 rounded-full bg-neon-green/20" />
-          <div className="w-2.5 h-2.5 rounded-full bg-neon-green/40" />
-          <div className="w-2.5 h-2.5 rounded-full bg-neon-green" />
-        </div>
-      </div>
-      
-      <div 
+    <div className="flex flex-col h-[340px] bg-black rounded-lg overflow-hidden border border-accent-cyan/30 shadow-[0_0_30px_rgba(0,242,255,0.05)]">
+      <div
         ref={scrollRef}
-        className="flex-1 p-8 font-hacker text-[16px] leading-relaxed overflow-y-auto space-y-1 scrollbar-hide select-none"
+        className="flex-1 p-5 font-mono text-[12px] overflow-y-auto space-y-1.5 scrollbar-hide"
       >
-        <div className="text-neon-green/30 mb-6 border-b border-neon-green/5 pb-3 font-mono text-[10px] tracking-widest uppercase">
-          Session established at {new Date().toLocaleTimeString()} :: End-to-End Quantum Encryption Active
+        <div className="text-accent-cyan mb-2">
+          soc@petroshield:~$ axeguard-soc --mode=zero-mock --enclave=vnet-private
         </div>
-        
         <AnimatePresence initial={false}>
           {logs.map((log) => (
             <motion.div
               key={log.id}
-              initial={{ opacity: 0, x: -5 }}
+              initial={{ opacity: 0, x: -8 }}
               animate={{ opacity: 1, x: 0 }}
               className={cn(
-                "flex gap-4 group",
-                log.id.startsWith('temp') && "animate-pulse"
+                'flex gap-3',
+                log.type === 'error' && 'text-accent-red',
+                log.type === 'warn' && 'text-orange-400',
+                log.type === 'success' && 'text-accent-green',
+                log.type === 'agent' && 'text-accent-cyan',
+                log.type === 'info' && 'text-white/80'
               )}
             >
-              <span className={cn(
-                "shrink-0 font-bold opacity-80",
-                log.type === 'error' && "text-fire-orange shadow-[0_0_5px_#FF6200]",
-                log.type === 'warn' && "text-fire-orange/60",
-                log.type === 'success' && "text-neon-green",
-                log.type === 'agent' && "text-terminal-cyan font-black",
-                log.type === 'info' && "text-terminal-cyan/30"
-              )}>
-                [{log.timestamp.split(' ')[0]}]
-              </span>
-              <span className={cn(
-                "break-all tracking-wide",
-                log.type === 'error' && "text-fire-orange font-black bg-fire-orange/20 px-1",
-                log.type === 'warn' && "text-fire-orange italic",
-                log.type === 'success' && "text-neon-green",
-                log.type === 'agent' && "text-terminal-cyan underline decoration-dotted",
-                log.type === 'info' && "text-terminal-cyan/70"
-              )}>
-                {log.message}
-              </span>
+              <span className="shrink-0 font-bold opacity-80">[{log.timestamp}]</span>
+              <span className="break-words">{log.message}</span>
             </motion.div>
           ))}
         </AnimatePresence>
-        
-        <div className="flex items-center gap-3 mt-4">
-          <span className="text-neon-green font-bold shrink-0">usr@petroshield:~$</span>
-          <div className="relative flex-1 flex items-center">
-            <span className="absolute left-0 text-neon-green animate-pulse">_</span>
-          </div>
-        </div>
       </div>
 
-      <form onSubmit={handleCommand} className="px-8 py-5 bg-black/60 border-t border-white/5 flex items-center gap-4">
-        <div className="flex items-center gap-2 shrink-0">
-          <div className="w-1 h-1 rounded-full bg-neon-green animate-pulse" />
-          <span className="text-neon-green font-hacker text-sm font-bold tracking-widest uppercase">usr@petroshield:~$</span>
-        </div>
+      <form
+        onSubmit={handleCommand}
+        className="px-5 py-3 bg-black border-t border-white/10 flex items-center gap-2"
+      >
+        <span className="text-accent-cyan font-mono text-xs shrink-0">soc@petroshield:~$</span>
         <input
           type="text"
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          className="bg-transparent border-none outline-none flex-1 font-hacker text-neon-green text-xl placeholder:text-neon-green/5 tracking-wider"
-          placeholder="COMMAND_INPUT_EXPECTED_"
-          autoFocus
+          className="bg-transparent border-none outline-none flex-1 font-mono text-xs text-accent-cyan placeholder:text-accent-cyan/30"
+          placeholder='Digite "help", "status", "agent-eval" ou "dlp-test ..."'
         />
-        <ChevronRight className="w-5 h-5 text-neon-green/40" />
       </form>
     </div>
   );

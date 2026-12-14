@@ -1,157 +1,319 @@
-import React, { useEffect, useState } from 'react';
-import { 
-  AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
-  BarChart, Bar, Cell, LineChart, Line, Legend
+import React from 'react';
+import {
+  AreaChart,
+  Area,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  Cell,
+  LineChart,
+  Line,
+  Legend,
+  ReferenceLine,
 } from 'recharts';
+import {
+  PETROSHIELD_MODEL,
+  type CurrencyCode,
+  type ScenarioKey,
+  formatCompactMoney,
+} from '../data/petroshieldModel.generated';
 
-const data = [
-  { name: '00:00', threats: 45, blocked: 44, savings: 1200 },
-  { name: '04:00', threats: 52, blocked: 52, savings: 1500 },
-  { name: '08:00', threats: 88, blocked: 85, savings: 3200 },
-  { name: '12:00', threats: 65, blocked: 65, savings: 2100 },
-  { name: '16:00', threats: 120, blocked: 118, savings: 5400 },
-  { name: '20:00', threats: 95, blocked: 95, savings: 2800 },
-];
+const tooltipStyle = {
+  backgroundColor: '#05070a',
+  border: '1px solid rgba(0, 242, 255, 0.25)',
+  borderRadius: '6px',
+  fontSize: '11px',
+  fontFamily: 'Courier New, monospace',
+};
 
-const COLORS = ['#00FF41', '#FF6200', '#00F2FF', '#FFFFFF'];
+export const ScadaHealthChart: React.FC<{
+  data: Array<Record<string, string | number>>;
+}> = ({ data }) => (
+  <div className="h-[260px] w-full">
+    <ResponsiveContainer width="100%" height="100%">
+      <LineChart data={data}>
+        <CartesianGrid strokeDasharray="3 3" stroke="#ffffff08" vertical={false} />
+        <XAxis dataKey="name" stroke="#ffffff30" fontSize={10} tickLine={false} axisLine={false} />
+        <YAxis
+          stroke="#ffffff30"
+          fontSize={10}
+          tickLine={false}
+          axisLine={false}
+          domain={[92, 100]}
+        />
+        <Tooltip contentStyle={tooltipStyle} />
+        <Legend
+          wrapperStyle={{
+            fontSize: '10px',
+            textTransform: 'uppercase',
+            letterSpacing: '1px',
+            paddingTop: '8px',
+          }}
+        />
+        <Line type="monotone" dataKey="P-74" stroke="#00f2ff" strokeWidth={2} dot={false} />
+        <Line type="monotone" dataKey="FPSO_P93" stroke="#39ff14" strokeWidth={2} dot={false} />
+        <Line type="monotone" dataKey="REPLAN" stroke="#ff3131" strokeWidth={2} dot={false} />
+        <Line type="monotone" dataKey="REDUC" stroke="#FFD700" strokeWidth={2} dot={false} />
+      </LineChart>
+    </ResponsiveContainer>
+  </div>
+);
 
-export const ScadaHealthChart: React.FC = () => {
-  const [healthData, setHealthData] = useState([]);
-
-  useEffect(() => {
-    fetch('/api/charts/scada-health')
-      .then(res => res.json())
-      .then(data => setHealthData(data));
-  }, []);
+export const OpsThroughputChart: React.FC<{ scenario: ScenarioKey }> = ({ scenario }) => {
+  const data = PETROSHIELD_MODEL.monthlySeries36m[scenario]
+    .filter((p) => p.month >= 1 && p.month <= 12)
+    .map((p) => ({
+      name: p.label,
+      threats: p.threatsNeutralizedMonthly,
+      telemetryTB: p.telemetryTBMonthly,
+    }));
 
   return (
-    <div className="h-[300px] w-full">
+    <div className="h-[175px] w-full">
       <ResponsiveContainer width="100%" height="100%">
-        <LineChart data={healthData}>
-          <CartesianGrid strokeDasharray="3 3" stroke="#ffffff03" vertical={false} />
-          <XAxis 
-            dataKey="name" 
-            stroke="#ffffff20" 
-            fontSize={9} 
-            tickLine={false} 
-            axisLine={false} 
-            className="font-hacker"
-          />
-          <YAxis 
-            stroke="#ffffff20" 
-            fontSize={9} 
-            tickLine={false} 
-            axisLine={false} 
-            domain={[80, 100]}
-            className="font-hacker"
-          />
-          <Tooltip 
-            contentStyle={{ backgroundColor: '#000000', border: '1px solid #00FF4150', borderRadius: '12px', backdropFilter: 'blur(8px)' }}
-            itemStyle={{ fontSize: '11px', fontFamily: 'VT323', color: '#00FF41' }}
-          />
-          <Legend 
-            wrapperStyle={{ fontSize: '9px', textTransform: 'uppercase', letterSpacing: '2px', paddingTop: '15px', fontFamily: 'VT323' }}
-          />
-          <Line type="monotone" dataKey="FPSO_P93" stroke="#00FF41" strokeWidth={3} dot={false} />
-          <Line type="monotone" dataKey="REPLAN" stroke="#FF6200" strokeWidth={2} dot={false} />
-          <Line type="monotone" dataKey="REDUC" stroke="#00F2FF" strokeWidth={2} dot={false} />
-          <Line type="monotone" dataKey="P-93" stroke="#00FF41" strokeWidth={1} strokeDasharray="5 5" dot={false} />
-        </LineChart>
+        <BarChart data={data}>
+          <CartesianGrid strokeDasharray="3 3" stroke="#ffffff08" vertical={false} />
+          <XAxis dataKey="name" stroke="#ffffff30" fontSize={9} tickLine={false} axisLine={false} />
+          <YAxis stroke="#ffffff30" fontSize={9} tickLine={false} axisLine={false} />
+          <Tooltip contentStyle={tooltipStyle} />
+          <Bar dataKey="threats" name="Ameaças Neutralizadas" fill="#00f2ff" radius={[3, 3, 0, 0]} />
+          <Bar dataKey="telemetryTB" name="Telemetria (TB/mês)" fill="#39ff14" radius={[3, 3, 0, 0]} />
+        </BarChart>
       </ResponsiveContainer>
     </div>
   );
 };
 
-export const ThreatTrendChart: React.FC = () => (
-  <div className="h-[340px] w-full">
-    <ResponsiveContainer width="100%" height="100%">
-      <AreaChart data={data}>
-        <defs>
-          <linearGradient id="colorThreats" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="5%" stopColor="#FF6200" stopOpacity={0.4}/>
-            <stop offset="95%" stopColor="#FF6200" stopOpacity={0}/>
-          </linearGradient>
-          <linearGradient id="colorBlocked" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="5%" stopColor="#00FF41" stopOpacity={0.4}/>
-            <stop offset="95%" stopColor="#00FF41" stopOpacity={0}/>
-          </linearGradient>
-        </defs>
-        <CartesianGrid strokeDasharray="3 3" stroke="#ffffff03" vertical={false} />
-        <XAxis 
-          dataKey="name" 
-          stroke="#ffffff20" 
-          fontSize={9} 
-          tickLine={false} 
-          axisLine={false} 
-          className="font-hacker"
-        />
-        <YAxis 
-          stroke="#ffffff20" 
-          fontSize={9} 
-          tickLine={false} 
-          axisLine={false} 
-          className="font-hacker"
-        />
-        <Tooltip 
-          contentStyle={{ backgroundColor: '#000000', border: '1px solid #00FF4130', borderRadius: '12px', backdropFilter: 'blur(8px)' }}
-          itemStyle={{ fontSize: '11px', fontFamily: 'VT323', color: '#00FF41' }}
-        />
-        <Area 
-          type="monotone" 
-          dataKey="threats" 
-          stroke="#FF6200" 
-          fillOpacity={1} 
-          fill="url(#colorThreats)" 
-          strokeWidth={3}
-        />
-        <Area 
-          type="monotone" 
-          dataKey="blocked" 
-          stroke="#00FF41" 
-          fillOpacity={1} 
-          fill="url(#colorBlocked)" 
-          strokeWidth={3}
-        />
-      </AreaChart>
-    </ResponsiveContainer>
-  </div>
-);
+export const ThreatTrendChart: React.FC<{ scenario: ScenarioKey }> = ({ scenario }) => {
+  const data = PETROSHIELD_MODEL.monthlySeries36m[scenario]
+    .filter((p) => p.month >= 1 && p.month <= 12)
+    .map((p) => ({
+      name: p.label,
+      redactions: p.dlpRedactionsMonthly,
+      threats: p.threatsNeutralizedMonthly,
+    }));
 
-export const SavingsChart: React.FC = () => (
-  <div className="h-[340px] w-full">
-    <ResponsiveContainer width="100%" height="100%">
-      <BarChart data={data}>
-        <CartesianGrid strokeDasharray="3 3" stroke="#ffffff03" vertical={false} />
-        <XAxis 
-          dataKey="name" 
-          stroke="#ffffff20" 
-          fontSize={9} 
-          tickLine={false} 
-          axisLine={false} 
-          className="font-hacker"
-        />
-        <YAxis 
-          stroke="#ffffff20" 
-          fontSize={9} 
-          tickLine={false} 
-          axisLine={false} 
-          className="font-hacker"
-        />
-        <Tooltip 
-          cursor={{ fill: '#00FF4105' }}
-          contentStyle={{ backgroundColor: '#000000', border: '1px solid #00FF4130', borderRadius: '12px', backdropFilter: 'blur(8px)' }}
-          itemStyle={{ fontSize: '11px', fontFamily: 'VT323', color: '#00FF41' }}
-        />
-        <Bar dataKey="savings" radius={[12, 12, 0, 0]}>
-          {data.map((entry, index) => (
-            <Cell 
-              key={`cell-${index}`} 
-              fill={COLORS[index % COLORS.length]} 
-              fillOpacity={0.8}
-            />
-          ))}
-        </Bar>
-      </BarChart>
-    </ResponsiveContainer>
-  </div>
-);
+  return (
+    <div className="h-[280px] w-full">
+      <ResponsiveContainer width="100%" height="100%">
+        <AreaChart data={data}>
+          <defs>
+            <linearGradient id="colorRedactions" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="5%" stopColor="#00f2ff" stopOpacity={0.35} />
+              <stop offset="95%" stopColor="#00f2ff" stopOpacity={0} />
+            </linearGradient>
+            <linearGradient id="colorThreatsDlp" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="5%" stopColor="#39ff14" stopOpacity={0.35} />
+              <stop offset="95%" stopColor="#39ff14" stopOpacity={0} />
+            </linearGradient>
+          </defs>
+          <CartesianGrid strokeDasharray="3 3" stroke="#ffffff08" vertical={false} />
+          <XAxis dataKey="name" stroke="#ffffff30" fontSize={10} tickLine={false} axisLine={false} />
+          <YAxis stroke="#ffffff30" fontSize={10} tickLine={false} axisLine={false} />
+          <Tooltip contentStyle={tooltipStyle} />
+          <Legend wrapperStyle={{ fontSize: '10px', paddingTop: '8px' }} />
+          <Area
+            type="monotone"
+            dataKey="redactions"
+            name="Sanitizações DLP L7"
+            stroke="#00f2ff"
+            fillOpacity={1}
+            fill="url(#colorRedactions)"
+            strokeWidth={2}
+          />
+          <Area
+            type="monotone"
+            dataKey="threats"
+            name="Tentativas Bloqueadas"
+            stroke="#39ff14"
+            fillOpacity={1}
+            fill="url(#colorThreatsDlp)"
+            strokeWidth={2}
+          />
+        </AreaChart>
+      </ResponsiveContainer>
+    </div>
+  );
+};
+
+export const CumulativeRoiChart: React.FC<{
+  scenario: ScenarioKey;
+  currency: CurrencyCode;
+}> = ({ scenario, currency }) => {
+  const fx = currency === 'USD' ? PETROSHIELD_MODEL.meta.fxUsdToBrl : 1;
+  const data = PETROSHIELD_MODEL.monthlySeries36m[scenario]
+    .filter((p) => p.month % 3 === 0)
+    .map((p) => ({
+      name: p.label,
+      avoided: Math.round(p.avoidedLossCumulativeBRL / fx / 1_000_000 * 100) / 100,
+      tco: Math.round(p.tcoCumulativeBRL / fx / 1_000_000 * 100) / 100,
+      legacySiem: Math.round(p.legacySiemCumulativeBRL / fx / 1_000_000 * 100) / 100,
+    }));
+
+  const unit = currency === 'USD' ? 'US$ M' : 'R$ M';
+
+  return (
+    <div className="h-[290px] w-full">
+      <ResponsiveContainer width="100%" height="100%">
+        <AreaChart data={data}>
+          <defs>
+            <linearGradient id="avoidedGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="5%" stopColor="#39ff14" stopOpacity={0.35} />
+              <stop offset="95%" stopColor="#39ff14" stopOpacity={0} />
+            </linearGradient>
+            <linearGradient id="tcoGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="5%" stopColor="#00f2ff" stopOpacity={0.25} />
+              <stop offset="95%" stopColor="#00f2ff" stopOpacity={0} />
+            </linearGradient>
+          </defs>
+          <CartesianGrid strokeDasharray="3 3" stroke="#ffffff08" vertical={false} />
+          <XAxis dataKey="name" stroke="#ffffff30" fontSize={10} tickLine={false} axisLine={false} />
+          <YAxis
+            stroke="#ffffff30"
+            fontSize={10}
+            tickLine={false}
+            axisLine={false}
+            unit={` ${unit}`}
+          />
+          <Tooltip
+            contentStyle={tooltipStyle}
+            formatter={(val: number) => [`${val.toFixed(2)} ${unit}`, '']}
+          />
+          <Legend wrapperStyle={{ fontSize: '10px', paddingTop: '8px' }} />
+          <ReferenceLine
+            x="M03"
+            stroke="#FFD700"
+            strokeDasharray="3 3"
+            label={{ value: 'Payback ~2,3m', fill: '#FFD700', fontSize: 9, position: 'top' }}
+          />
+          <Area
+            type="monotone"
+            dataKey="avoided"
+            name={`Perdas Evitadas (${unit})`}
+            stroke="#39ff14"
+            fill="url(#avoidedGrad)"
+            strokeWidth={2}
+          />
+          <Area
+            type="monotone"
+            dataKey="legacySiem"
+            name={`SIEM Legado (${unit})`}
+            stroke="#ff3131"
+            fillOpacity={0}
+            strokeDasharray="4 4"
+            strokeWidth={1.8}
+          />
+          <Area
+            type="monotone"
+            dataKey="tco"
+            name={`TCO AxeGuard (${unit})`}
+            stroke="#00f2ff"
+            fill="url(#tcoGrad)"
+            strokeWidth={2}
+          />
+        </AreaChart>
+      </ResponsiveContainer>
+    </div>
+  );
+};
+
+export const TelemetryCostEfficiencyChart: React.FC = () => {
+  const sectors: Array<{ name: string; monthlyTB: number }> =
+    PETROSHIELD_MODEL.telemetryUnitEconomics.criticalSectors.map((s) => ({
+      name: s.sectorId.replace('_', ' '),
+      monthlyTB: s.monthlyTB,
+    }));
+  sectors.push({
+    name: '180 XR FLEET',
+    monthlyTB: PETROSHIELD_MODEL.telemetryUnitEconomics.xrSubtotal.monthlyTB,
+  });
+
+  const colors = ['#00f2ff', '#39ff14', '#FFD700', '#a855f7', '#ff6b35'];
+
+  return (
+    <div className="h-[260px] w-full">
+      <ResponsiveContainer width="100%" height="100%">
+        <BarChart data={sectors}>
+          <CartesianGrid strokeDasharray="3 3" stroke="#ffffff08" vertical={false} />
+          <XAxis dataKey="name" stroke="#ffffff30" fontSize={9} tickLine={false} axisLine={false} />
+          <YAxis stroke="#ffffff30" fontSize={10} tickLine={false} axisLine={false} unit=" TB" />
+          <Tooltip contentStyle={tooltipStyle} />
+          <Bar dataKey="monthlyTB" name="Volume Protegido (TB/mês)" radius={[4, 4, 0, 0]}>
+            {sectors.map((_, i) => (
+              <Cell key={i} fill={colors[i % colors.length]} />
+            ))}
+          </Bar>
+        </BarChart>
+      </ResponsiveContainer>
+    </div>
+  );
+};
+
+export const GlobalBreachBenchmarkChart: React.FC<{ currency: CurrencyCode }> = ({
+  currency,
+}) => {
+  const fx = currency === 'USD' ? 1 : PETROSHIELD_MODEL.meta.fxUsdToBrl;
+  const y1Invest = PETROSHIELD_MODEL.costStructure.year1TotalCashOutlayBRL;
+
+  const data = [
+    ...PETROSHIELD_MODEL.historicalBreaches
+      .filter((b) => b.id !== 'EQUIFAX_2017')
+      .map((b) => ({
+        name: b.company.replace(' (via SA Exploration)', ' (SAE)').replace(' (Orion SUNBURST)', '').replace(' (Maersk / Merck / Global)', ''),
+        costM: Number(((b.directCostUSDM * fx) / 1).toFixed(1)),
+        rawBRL: b.directCostBRLM * 1_000_000,
+        isOurs: false,
+      })),
+    {
+      name: 'PetroShield Ano 1',
+      costM: Number(
+        ((currency === 'USD' ? y1Invest / 5 : y1Invest) / 1_000_000).toFixed(2)
+      ),
+      rawBRL: y1Invest,
+      isOurs: true,
+    },
+  ];
+
+  return (
+    <div className="h-[260px] w-full">
+      <ResponsiveContainer width="100%" height="100%">
+        <BarChart data={data} layout="vertical" margin={{ left: 10, right: 20 }}>
+          <CartesianGrid strokeDasharray="3 3" stroke="#ffffff08" horizontal={false} />
+          <XAxis
+            type="number"
+            stroke="#ffffff30"
+            fontSize={10}
+            tickLine={false}
+            axisLine={false}
+            unit={currency === 'USD' ? 'M US$' : 'M R$'}
+          />
+          <YAxis
+            type="category"
+            dataKey="name"
+            stroke="#ffffff60"
+            fontSize={9}
+            width={130}
+            tickLine={false}
+            axisLine={false}
+          />
+          <Tooltip
+            contentStyle={tooltipStyle}
+            formatter={(_v: number, _n: string, item: { payload?: { rawBRL: number } }) => [
+              item.payload ? formatCompactMoney(item.payload.rawBRL, currency) : '',
+              'Impacto / Custo',
+            ]}
+          />
+          <Bar dataKey="costM" radius={[0, 4, 4, 0]}>
+            {data.map((entry, idx) => (
+              <Cell key={idx} fill={entry.isOurs ? '#39ff14' : '#ff3131'} />
+            ))}
+          </Bar>
+        </BarChart>
+      </ResponsiveContainer>
+    </div>
+  );
+};
