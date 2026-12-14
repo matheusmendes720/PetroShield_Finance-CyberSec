@@ -69,7 +69,7 @@ export const ThreatMap: React.FC = () => {
         .append('path')
         .attr('d', path)
         .attr('fill', '#ffffff05')
-        .attr('stroke', '#00f2ff10')
+        .attr('stroke', '#00ff4110')
         .attr('stroke-width', 0.5);
 
       // Add grid lines
@@ -79,7 +79,7 @@ export const ThreatMap: React.FC = () => {
         .attr('class', 'graticule')
         .attr('d', path)
         .attr('fill', 'none')
-        .attr('stroke', '#00f2ff05')
+        .attr('stroke', '#00ff4105')
         .attr('stroke-width', 0.5);
     });
 
@@ -95,13 +95,13 @@ export const ThreatMap: React.FC = () => {
         <div className="lg:col-span-3 glass-panel p-6 rounded-lg border-white/5 relative overflow-hidden bg-black/40 min-h-[500px]">
           <div className="flex justify-between items-center mb-6">
             <div className="flex items-center gap-3">
-              <div className="w-2 h-2 rounded-full bg-accent-red shadow-[0_0_8px_#ff3131] animate-pulse" />
-              <span className="text-[10px] uppercase tracking-widest text-accent-cyan">PetroShield Global Asset Map</span>
+              <div className="w-2 h-2 rounded-full bg-neon-green shadow-[0_0_8px_#00FF41] animate-pulse" />
+              <span className="text-[10px] uppercase tracking-[0.3em] font-bold text-neon-green">Global Asset Nodal Matrix</span>
             </div>
             <div className="flex gap-4 text-[9px] uppercase tracking-widest text-white/40">
-              <span className="flex items-center gap-1"><div className="w-1.5 h-1.5 rounded-full bg-accent-red" /> Critical</span>
-              <span className="flex items-center gap-1"><div className="w-1.5 h-1.5 rounded-full bg-orange-500" /> Warning</span>
-              <span className="flex items-center gap-1"><div className="w-1.5 h-1.5 rounded-full bg-accent-cyan" /> Info</span>
+              <span className="flex items-center gap-1"><div className="w-1.5 h-1.5 rounded-full bg-neon-green" /> Critical</span>
+              <span className="flex items-center gap-1"><div className="w-1.5 h-1.5 rounded-full bg-accent-green opacity-50" /> Warning</span>
+              <span className="flex items-center gap-1"><div className="w-1.5 h-1.5 rounded-full bg-neon-green/20" /> Info</span>
             </div>
           </div>
 
@@ -136,18 +136,16 @@ export const ThreatMap: React.FC = () => {
                     >
                       <div className={cn(
                         "relative w-3 h-3 rounded-full cursor-help",
-                        threat.severity === 'critical' && "bg-accent-red shadow-[0_0_12px_#ff3131]",
-                        threat.severity === 'warn' && "bg-orange-500 shadow-[0_0_12px_#f97316]",
-                        threat.severity === 'info' && "bg-accent-cyan shadow-[0_0_12px_#00f2ff]"
+                        threat.severity === 'critical' && "bg-white shadow-[0_0_15px_#00FF41]",
+                        threat.severity === 'warn' && "bg-neon-green shadow-[0_0_12px_#00FF4180]",
+                        threat.severity === 'info' && "bg-neon-green/30 shadow-[0_0_12px_#00FF4140]"
                       )}>
                         <motion.div 
                           animate={{ scale: [1, 2.5], opacity: [0.5, 0] }}
                           transition={{ duration: 2, repeat: Infinity }}
                           className={cn(
                             "absolute inset-0 rounded-full",
-                            threat.severity === 'critical' && "bg-accent-red",
-                            threat.severity === 'warn' && "bg-orange-500",
-                            threat.severity === 'info' && "bg-accent-cyan"
+                            threat.severity === 'critical' ? "bg-white" : "bg-neon-green"
                           )}
                         />
                       </div>
@@ -171,20 +169,20 @@ export const ThreatMap: React.FC = () => {
         </div>
 
         <div className="glass-panel p-6 rounded-lg border-white/5 bg-black/20">
-          <div className="flex items-center gap-2 mb-6">
-            <Activity className="w-4 h-4 text-accent-cyan" />
-            <span className="text-[10px] uppercase tracking-widest text-accent-cyan">Active Incidents</span>
+          <div className="flex items-center gap-2 mb-6 text-neon-green">
+            <Activity className="w-4 h-4" />
+            <span className="text-[10px] uppercase tracking-widest font-bold">Spectral Incidents</span>
           </div>
           
           <div className="space-y-4">
             {threats.map((threat) => (
-              <div key={threat.id} className="p-4 rounded bg-white/3 border border-white/5 hover:bg-white/5 transition-all">
+              <div key={threat.id} className="p-4 rounded bg-neon-green/[0.03] border border-neon-green/10 hover:bg-neon-green/5 transition-all">
                 <div className="flex justify-between items-start mb-2">
                   <span className={cn(
-                    "text-[9px] px-1.5 py-0.5 rounded font-bold uppercase tracking-widest",
-                    threat.severity === 'critical' ? "bg-accent-red/20 text-accent-red" :
-                    threat.severity === 'warn' ? "bg-orange-500/20 text-orange-500" :
-                    "bg-accent-cyan/20 text-accent-cyan"
+                    "text-[9px] px-1.5 py-0.5 rounded font-black uppercase tracking-widest",
+                    threat.severity === 'critical' ? "bg-neon-green text-black" :
+                    threat.severity === 'warn' ? "bg-neon-green/40 text-neon-green" :
+                    "bg-neon-green/10 text-neon-green/40"
                   )}>
                     {threat.severity}
                   </span>

@@ -63,6 +63,9 @@ model PromptAuditLog {
   threatScore         Float    // 0.0 to 1.0
   action              String   // allowed, blocked, escalated
   mitreTechnique      String?
+
+  @@index([timestamp])
+  @@index([deviceId])
 }
 
 model AgentLog {
@@ -73,4 +76,6 @@ model AgentLog {
   status    String
   evalScore Float    // 0.0 to 1.0
   details   String?
+
+  @@index([agentId, timestamp])
 }

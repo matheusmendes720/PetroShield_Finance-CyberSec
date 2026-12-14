@@ -54,14 +54,14 @@ export const AgentDetailModal: React.FC<AgentDetailModalProps> = ({ agent, onClo
           onClick={e => e.stopPropagation()}
         >
           {/* Header */}
-          <div className="p-6 border-b border-white/5 flex justify-between items-center bg-accent-cyan/5">
+          <div className="p-6 border-b border-white/5 flex justify-between items-center bg-neon-green/5">
             <div className="flex items-center gap-3">
-              <div className="p-2 rounded bg-accent-cyan/10">
-                <Cpu className="w-5 h-5 text-accent-cyan" />
+              <div className="p-2 rounded bg-neon-green/10">
+                <Cpu className="w-5 h-5 text-neon-green" />
               </div>
               <div>
                 <h2 className="text-lg font-bold text-white font-mono">{agent.label}</h2>
-                <p className="text-[10px] uppercase tracking-widest text-white/40">Autonomous Agent Profile</p>
+                <p className="text-[10px] uppercase tracking-widest text-neon-green/40">Autonomous Agent Profile</p>
               </div>
             </div>
             <button 
@@ -76,11 +76,11 @@ export const AgentDetailModal: React.FC<AgentDetailModalProps> = ({ agent, onClo
             {/* Stats Grid */}
             <div className="grid grid-cols-3 gap-4">
               <div className="p-4 rounded-lg bg-white/3 border border-white/5">
-                <div className="flex items-center gap-2 text-[10px] uppercase tracking-widest text-white/40 mb-2">
+                <div className="flex items-center gap-2 text-[10px] uppercase tracking-widest text-neon-green/40 mb-2">
                   <Activity className="w-3 h-3" />
                   <span>Reliability</span>
                 </div>
-                <p className="text-xl font-bold text-accent-cyan font-mono">{(agent.score * 100).toFixed(1)}%</p>
+                <p className="text-xl font-bold text-neon-green font-mono">{(agent.score * 100).toFixed(1)}%</p>
               </div>
               <div className="p-4 rounded-lg bg-white/3 border border-white/5">
                 <div className="flex items-center gap-2 text-[10px] uppercase tracking-widest text-white/40 mb-2">
@@ -100,14 +100,14 @@ export const AgentDetailModal: React.FC<AgentDetailModalProps> = ({ agent, onClo
 
             {/* Performance Chart Placeholder */}
             <div className="space-y-4">
-              <h3 className="text-[11px] uppercase tracking-widest text-accent-cyan">Performance Baseline</h3>
+              <h3 className="text-[11px] uppercase tracking-widest text-neon-green font-bold">Performance Baseline</h3>
               <div className="h-24 w-full flex items-end gap-1 px-2">
                 {Array.from({ length: 24 }).map((_, i) => (
                   <motion.div
                     key={i}
                     initial={{ height: 0 }}
                     animate={{ height: `${Math.random() * 60 + 40}%` }}
-                    className="flex-1 bg-accent-cyan/20 rounded-t-sm border-t border-accent-cyan/50"
+                    className="flex-1 bg-neon-green/20 rounded-t-sm border-t border-neon-green/50"
                   />
                 ))}
               </div>
@@ -115,7 +115,7 @@ export const AgentDetailModal: React.FC<AgentDetailModalProps> = ({ agent, onClo
 
             {/* Recent Logs */}
             <div className="space-y-4">
-              <h3 className="text-[11px] uppercase tracking-widest text-accent-cyan">Recent Actions & Logs</h3>
+              <h3 className="text-[11px] uppercase tracking-widest text-neon-green font-bold">Recent Actions & Logs</h3>
               <div className="space-y-3">
                 {loading ? (
                   <div className="text-center py-8 text-white/20 font-mono text-xs animate-pulse">
@@ -143,7 +143,7 @@ export const AgentDetailModal: React.FC<AgentDetailModalProps> = ({ agent, onClo
           <div className="p-6 bg-white/3 border-t border-white/5 flex justify-end">
             <button 
               onClick={onClose}
-              className="px-6 py-2 bg-accent-cyan/10 hover:bg-accent-cyan/20 border border-accent-cyan/30 text-accent-cyan text-[11px] uppercase tracking-widest rounded transition-all"
+              className="px-6 py-2 bg-neon-green/10 hover:bg-neon-green/20 border border-neon-green/30 text-neon-green text-[11px] uppercase tracking-widest rounded transition-all font-bold"
             >
               Close Profile
             </button>
