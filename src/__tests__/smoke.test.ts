@@ -13,9 +13,9 @@ describe('Finance server.ts', () => {
     expect(src).toMatch(/Number\(process\.env\.PORT\)\s*\|\|\s*3002/);
   });
 
-  it('uses the Prisma 7 driver adapter (not the legacy engine)', () => {
+  it('uses the Prisma 7 libsql driver adapter (not the legacy engine)', () => {
     expect(src).toMatch(
-      /import\s+\{[^}]*PrismaBetterSqlite3[^}]*\}\s+from\s+['"]@prisma\/adapter-better-sqlite3['"]/
+      /import\s+\{[^}]*PrismaLibSql[^}]*\}\s+from\s+['"]@prisma\/adapter-libsql['"]/
     );
     expect(src).toMatch(/new PrismaClient\(\s*\{\s*adapter/);
   });

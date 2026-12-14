@@ -66,11 +66,30 @@ async function seed() {
 async function startServer() {
   await seed();
   const app = express();
-  const PORT = 3000;
+  const PORT = Number(process.env.PORT) || 3002;
 
   app.use(express.json());
 
   // API routes
+  app.get("/api/health", async (_req, res) => {
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    try {
+      const [vendors, devices, logs] = await Promise.all([
+        prisma.vendor.count(),
+        prisma.xrDevice.count(),
+        prisma.promptAuditLog.count(),
+      ]);
+      res.json({
+        status: "ok",
+        db: "ok",
+        counts: { vendors, devices, logs },
+        uptime: process.uptime(),
+      });
+    } catch (e) {
+      res.status(503).json({ status: "error", db: "down", error: String(e) });
+    }
+  });
+
   app.get("/api/stats", async (req, res) => {
     try {
       const leaksPrevented = await prisma.promptAuditLog.count({ where: { leakPrevented: true } });
