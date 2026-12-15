@@ -10,8 +10,11 @@ import {
   Globe,
   Cpu,
   Play,
-  CheckCircle2,
   EyeOff,
+  Layers,
+  Server,
+  ArrowRight,
+  CheckCircle2,
 } from 'lucide-react';
 import { Terminal } from './components/Terminal';
 import {
@@ -51,10 +54,10 @@ import {
   type VendorRecord,
 } from './lib/dataService';
 
-type Page = 'ops' | 'map' | 'dlp' | 'profit' | 'eval';
+export type CtoTab = 'finance' | 'business' | 'infra';
 
 export default function App() {
-  const [activePage, setActivePage] = useState<Page>('ops');
+  const [activeTab, setActiveTab] = useState<CtoTab>('finance');
   const [scenario, setScenario] = useState<ScenarioKey>('base');
   const [currency, setCurrency] = useState<CurrencyCode>('BRL');
   const [engineMode, setEngineMode] = useState<DataEngineMode>('verified-model-engine');
@@ -68,7 +71,6 @@ export default function App() {
   const [extraBlockedCount, setExtraBlockedCount] = useState(0);
   const [extraAvoidedBRL, setExtraAvoidedBRL] = useState(0);
 
-  // Interactive L7 DLP Sandbox state
   const [dlpInput, setDlpInput] = useState<string>(XR_PROMPT_PRESETS[0].prompt);
   const [dlpResult, setDlpResult] = useState<DlpInspectionResult>(() =>
     sanitizeXrPrompt(XR_PROMPT_PRESETS[0].prompt)
@@ -89,15 +91,13 @@ export default function App() {
       if (!active || health?.status !== 'ok') return;
       setEngineMode('live-api');
 
-      const [remoteHealth] = await Promise.all([
-        safeFetchJson<Array<Record<string, string | number>>>('/api/charts/scada-health'),
-      ]);
+      const remoteHealth = await safeFetchJson<Array<Record<string, string | number>>>(
+        '/api/charts/scada-health'
+      );
       if (active && remoteHealth && remoteHealth.length > 0) {
         setScadaHealth(remoteHealth);
       }
-      if (active) {
-        setVendors(getVendors());
-      }
+      if (active) setVendors(getVendors());
     })();
 
     return () => {
@@ -149,68 +149,81 @@ export default function App() {
     setDlpResult(sanitizeXrPrompt(sanitizedText));
   };
 
-  const NavItem = ({ label, id, active }: { label: string; id: Page; active: boolean }) => (
-    <button
-      onClick={() => setActivePage(id)}
-      className={cn(
-        'px-3.5 py-2 text-[11px] uppercase tracking-widest transition-all duration-300 relative cursor-pointer',
-        active ? 'text-accent-cyan font-semibold' : 'text-white/45 hover:text-white/75'
-      )}
-    >
-      {label}
-      {active && (
-        <motion.div
-          layoutId="nav-active"
-          className="absolute bottom-0 left-3 right-3 h-0.5 bg-accent-cyan shadow-[0_0_10px_#00f2ff]"
-        />
-      )}
-    </button>
-  );
+  const TabBtn = ({
+    id,
+    label,
+    icon: Icon,
+  }: {
+    id: CtoTab;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+  }) => {
+    const active = activeTab === id;
+    return (
+      <button
+        onClick={() => setActiveTab(id)}
+        className={cn(
+          'px-3.5 py-2 text-[11px] uppercase tracking-wider transition-all relative cursor-pointer flex items-center gap-1.5',
+          active ? 'text-accent-cyan font-bold' : 'text-white/50 hover:text-white/80'
+        )}
+      >
+        <Icon className="w-3.5 h-3.5" />
+        <span>{label}</span>
+        {active && (
+          <motion.div
+            layoutId="cto-tab-active"
+            className="absolute bottom-0 left-2 right-2 h-0.5 bg-accent-cyan shadow-[0_0_10px_#00f2ff]"
+          />
+        )}
+      </button>
+    );
+  };
 
   const scData = PETROSHIELD_MODEL.scenarios[scenario];
+  const cost = PETROSHIELD_MODEL.costStructure;
+  const tel = PETROSHIELD_MODEL.telemetryUnitEconomics;
 
   return (
-    <div className="min-h-screen flex bg-bg-dark circuit-bg selection:bg-accent-cyan/30 relative p-3 md:p-4">
+    <div className="min-h-screen flex bg-bg-dark circuit-bg selection:bg-accent-cyan/30 relative p-2 md:p-3">
       <div className="absolute inset-0 glow-overlay pointer-events-none z-0" />
 
       <div className="flex-1 flex flex-col glass-panel rounded-xl border border-glass-border overflow-hidden relative z-10">
-        {/* Header */}
-        <header className="min-h-16 border-b border-white/10 flex flex-wrap items-center justify-between gap-3 px-6 py-2 bg-black/50">
-          <div className="flex items-center gap-3">
+        {/* Compact CTO Header (Iframe-Friendly) */}
+        <header className="min-h-14 border-b border-white/10 flex flex-wrap items-center justify-between gap-2 px-4 md:px-6 py-2 bg-black/55">
+          <div className="flex items-center gap-2.5">
             <div className="w-2 h-2 rounded-full bg-accent-green shadow-[0_0_8px_#39ff14] animate-pulse" />
             <div>
-              <h1 className="text-base md:text-lg font-bold tracking-[2px] text-white uppercase flex items-center gap-2">
-                PETROSHIELD FINANCE <span className="text-white/20">/</span>{' '}
-                <span className="text-accent-cyan">AXEGUARD SOC</span>
+              <h1 className="text-sm md:text-base font-bold tracking-[1.5px] text-white uppercase flex items-center gap-1.5">
+                PETROSHIELD <span className="text-white/25">/</span>
+                <span className="text-accent-cyan">FINANCE &amp; CTO</span>
               </h1>
               <p className="text-[9px] font-mono text-white/40 uppercase tracking-widest">
                 {engineMode === 'live-api'
-                  ? 'EXPRESS + SQLITE LIVE'
-                  : 'VERIFIED DATA-SCIENCE ENGINE · ZERO MOCK'}
+                  ? 'EXPRESS + LIBSQL LIVE'
+                  : 'VERIFIED DATA-SCIENCE MODEL · ZERO MOCK'}
               </p>
             </div>
           </div>
 
-          <nav className="flex items-center gap-1 flex-wrap">
-            <NavItem label="Ops Center" id="ops" active={activePage === 'ops'} />
-            <NavItem label="Threat Map" id="map" active={activePage === 'map'} />
-            <NavItem label="DLP & XR" id="dlp" active={activePage === 'dlp'} />
-            <NavItem label="Profit Matrix" id="profit" active={activePage === 'profit'} />
-            <NavItem label="System Eval" id="eval" active={activePage === 'eval'} />
+          {/* 3 Executive CTO Tabs */}
+          <nav className="flex items-center gap-1 flex-wrap" aria-label="CTO Tabs">
+            <TabBtn id="finance" label="1. Financeira & Perdas" icon={TrendingUp} />
+            <TabBtn id="business" label="2. Negócio, Cadeia & XR" icon={Layers} />
+            <TabBtn id="infra" label="3. Infra IT & Contabilidade" icon={Server} />
           </nav>
 
           {/* Scenario & Currency Controls */}
-          <div className="flex items-center gap-3 text-[10px] font-mono">
+          <div className="flex items-center gap-2 text-[10px] font-mono">
             <div className="flex rounded border border-white/15 overflow-hidden bg-black/40">
               {(['conservative', 'base', 'optimistic'] as ScenarioKey[]).map((key) => (
                 <button
                   key={key}
                   onClick={() => setScenario(key)}
                   className={cn(
-                    'px-2.5 py-1 uppercase transition-colors cursor-pointer',
+                    'px-2 py-1 uppercase transition-colors cursor-pointer',
                     scenario === key
                       ? 'bg-accent-cyan/20 text-accent-cyan font-bold'
-                      : 'text-white/40 hover:text-white/70'
+                      : 'text-white/40 hover:text-white/75'
                   )}
                 >
                   {key === 'conservative' ? 'Cons.' : key === 'base' ? 'Base' : 'Otim.'}
@@ -223,10 +236,10 @@ export default function App() {
                   key={c}
                   onClick={() => setCurrency(c)}
                   className={cn(
-                    'px-2.5 py-1 uppercase transition-colors cursor-pointer',
+                    'px-2 py-1 uppercase transition-colors cursor-pointer',
                     currency === c
                       ? 'bg-accent-green/20 text-accent-green font-bold'
-                      : 'text-white/40 hover:text-white/70'
+                      : 'text-white/40 hover:text-white/75'
                   )}
                 >
                   {c === 'BRL' ? 'R$' : 'US$'}
@@ -237,9 +250,9 @@ export default function App() {
         </header>
 
         <div className="flex-1 flex flex-col lg:flex-row overflow-hidden">
-          {/* Sidebar */}
-          <aside className="w-full lg:w-76 border-b lg:border-b-0 lg:border-r border-white/10 p-6 flex flex-col gap-6 bg-black/25">
-            <div className="space-y-1">
+          {/* Executive Sidebar */}
+          <aside className="w-full lg:w-68 border-b lg:border-b-0 lg:border-r border-white/10 p-4 md:p-5 flex flex-col gap-4 bg-black/25 shrink-0">
+            <div className="space-y-0.5">
               <span className="text-[9px] uppercase tracking-widest text-white/45">
                 Perda Evitada 3A ({stats.scenarioLabel})
               </span>
@@ -252,12 +265,12 @@ export default function App() {
               </div>
             </div>
 
-            <div className="space-y-3">
+            <div className="space-y-2">
               <div className="flex justify-between items-center">
                 <span className="text-[9px] uppercase tracking-widest text-white/45">
-                  Vendor Risk Spotlight
+                  Risco Fornecedores (10k+)
                 </span>
-                <span className="text-[9px] font-mono text-white/35">10k+ cadeia</span>
+                <span className="text-[9px] font-mono text-white/35">62% vetor</span>
               </div>
               <div className="space-y-2">
                 {vendors
@@ -267,13 +280,13 @@ export default function App() {
                     <div
                       key={vendor.id}
                       className={cn(
-                        'p-3 rounded-lg border',
+                        'p-2.5 rounded-lg border',
                         vendor.riskLevel === 'CRITICAL'
                           ? 'bg-accent-red/5 border-accent-red/25'
                           : 'bg-orange-500/5 border-orange-500/20'
                       )}
                     >
-                      <div className="flex justify-between items-start mb-1">
+                      <div className="flex justify-between items-start">
                         <span className="text-[10px] font-bold text-white uppercase">
                           {vendor.name}
                         </span>
@@ -285,361 +298,54 @@ export default function App() {
                               : 'bg-orange-500/20 text-orange-400'
                           )}
                         >
-                          {vendor.riskLevel}
+                          {vendor.riskScore}
                         </span>
                       </div>
-                      <div className="text-[9px] text-white/50 font-mono flex justify-between">
-                        <span>Score: {vendor.riskScore}/100</span>
+                      <div className="text-[9px] text-white/50 font-mono flex justify-between mt-0.5">
                         <span>{vendor.contractDisplay}</span>
+                        {vendor.isSuspended && (
+                          <span className="text-accent-red flex items-center gap-0.5">
+                            <AlertTriangle className="w-2.5 h-2.5" /> SUSPENSO
+                          </span>
+                        )}
                       </div>
-                      {vendor.isSuspended && (
-                        <div className="mt-1.5 text-[8px] text-accent-red animate-pulse flex items-center gap-1 font-mono">
-                          <AlertTriangle className="w-2.5 h-2.5" /> AUTO-SUSPEND TRIGGERED
-                        </div>
-                      )}
                     </div>
                   ))}
               </div>
             </div>
 
-            <div className="p-4 rounded-lg bg-white/3 border-l-2 border-accent-cyan/60 space-y-1">
+            <div className="p-3 rounded-lg bg-white/3 border-l-2 border-accent-cyan/60 space-y-0.5">
               <span className="text-[9px] uppercase tracking-widest text-white/45">
-                DLP L7 Shield &amp; Janela Fechada
+                Exposição Fechada
               </span>
-              <div className="text-xl font-bold text-white font-mono">
-                {stats.dlpPreventionPct}%
+              <div className="text-lg font-bold text-white font-mono">
+                5,91 TB → 4,17 MB
               </div>
               <div className="text-[10px] text-accent-cyan font-mono">
-                5,91 TB → 4,17 MB · 90 GB Campos bloqueados
+                MTTD 197d (322d BR) → {stats.mttdAxeguardSeconds}s
               </div>
             </div>
 
-            <div className="mt-auto space-y-2">
-              <div className="flex justify-between text-[9px] uppercase tracking-widest text-white/45">
-                <span>MTTD SOC Agêntico</span>
-                <span className="text-accent-green font-mono">
-                  197d → {stats.mttdAxeguardSeconds}s
-                </span>
-              </div>
-              <div className="h-1.5 w-full bg-white/10 rounded-full overflow-hidden">
-                <div className="h-full w-[99%] bg-accent-green shadow-[0_0_10px_#39ff14]" />
-              </div>
-              <div className="text-[9px] uppercase tracking-widest text-white/50 flex items-center justify-between font-mono">
-                <span className="flex items-center gap-1.5">
-                  <div className="w-1.5 h-1.5 rounded-full bg-accent-green animate-pulse" />
-                  {stats.monthlyThroughputTB} TB/mês
-                </span>
-                <span>180 XR · 4 OT</span>
-              </div>
+            <div className="mt-auto pt-2 border-t border-white/10 text-[9px] font-mono text-white/50 flex justify-between">
+              <span>{stats.monthlyThroughputTB} TB/mês</span>
+              <span className="text-accent-green">{formatMoney(stats.costPerTbBRL, currency)}/TB</span>
             </div>
           </aside>
 
-          {/* Main Content Area */}
-          <main className="flex-1 p-6 md:p-8 overflow-y-auto scrollbar-hide bg-black/10">
+          {/* Main 3-Tab CTO Workspace */}
+          <main className="flex-1 p-4 md:p-6 overflow-y-auto scrollbar-hide bg-black/10">
             <AnimatePresence mode="wait">
-              {activePage === 'ops' && (
+              {/* TAB 1: FINANCEIRA & PERDAS EVITADAS */}
+              {activeTab === 'finance' && (
                 <motion.div
-                  key="ops"
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  className="flex flex-col gap-6"
-                >
-                  <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                    <div className="lg:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-6">
-                      <div className="glass-panel p-5 rounded-lg border-white/5">
-                        <div className="flex justify-between items-center mb-3">
-                          <span className="text-[10px] uppercase tracking-widest text-accent-cyan">
-                            Telemetria (TB) vs Ameaças Neutralizadas
-                          </span>
-                          <span className="text-[9px] font-mono text-accent-green">
-                            ANO 1 · MODELO
-                          </span>
-                        </div>
-                        <OpsThroughputChart scenario={scenario} />
-                      </div>
-
-                      <div className="glass-panel rounded-lg border-white/5 overflow-hidden relative min-h-[240px]">
-                        <div className="absolute top-4 left-5 z-10">
-                          <span className="text-[10px] uppercase tracking-widest text-accent-cyan">
-                            SCADA Defensive Grid · Campos / Santos
-                          </span>
-                        </div>
-                        <Radar />
-                      </div>
-                    </div>
-
-                    <div className="glass-panel p-5 rounded-lg border-white/5 flex flex-col">
-                      <div className="flex justify-between items-center mb-3">
-                        <span className="text-[10px] uppercase tracking-widest text-accent-cyan">
-                          Live Threat Feed
-                        </span>
-                        <button
-                          onClick={handleSimulateThreat}
-                          className="px-2.5 py-1 rounded bg-accent-red/15 hover:bg-accent-red/25 border border-accent-red/40 text-accent-red text-[9px] uppercase tracking-widest font-mono flex items-center gap-1 cursor-pointer"
-                        >
-                          <Play className="w-2.5 h-2.5" /> Simular Ataque XR
-                        </button>
-                      </div>
-                      <div className="space-y-2.5 overflow-y-auto max-h-[210px] pr-1 scrollbar-hide">
-                        {threats.slice(0, 5).map((alert) => (
-                          <div
-                            key={alert.id}
-                            className={cn(
-                              'p-2.5 rounded border text-[11px]',
-                              alert.severity === 'critical'
-                                ? 'bg-accent-red/10 border-accent-red/30'
-                                : 'bg-white/3 border-white/10'
-                            )}
-                          >
-                            <div className="flex justify-between text-[9px] font-mono text-white/50 mb-0.5">
-                              <span>{alert.location}</span>
-                              <span className="text-accent-green">
-                                +{formatCompactMoney(alert.exposureSavedBRL, currency)}
-                              </span>
-                            </div>
-                            <p className="text-white/90 font-medium truncate">{alert.type}</p>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="glass-panel p-6 rounded-lg border-white/5">
-                    <div className="flex flex-wrap justify-between items-center gap-2 mb-4">
-                      <span className="text-[10px] uppercase tracking-widest text-accent-cyan">
-                        Integridade SCADA &amp; Ativos Críticos Petrobras (24h)
-                      </span>
-                      <span className="text-[9px] font-mono text-white/40">
-                        P-74 CAMPOS · FPSO P-93 · REPLAN · REDUC
-                      </span>
-                    </div>
-                    <ScadaHealthChart data={scadaHealth} />
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                    <div className="glass-panel p-4 rounded-lg border-accent-cyan/20 flex items-center gap-4">
-                      <div className="w-10 h-10 rounded bg-accent-cyan/10 flex items-center justify-center">
-                        <Zap className="w-5 h-5 text-accent-cyan" />
-                      </div>
-                      <div>
-                        <p className="text-[9px] uppercase tracking-widest text-white/45">
-                          Custo por TB (vs SIEM -83,2%)
-                        </p>
-                        <p className="text-lg font-bold text-white font-mono">
-                          {formatMoney(stats.costPerTbBRL, currency)}/TB
-                        </p>
-                      </div>
-                    </div>
-                    <div className="glass-panel p-4 rounded-lg border-accent-green/20 flex items-center gap-4">
-                      <div className="w-10 h-10 rounded bg-accent-green/10 flex items-center justify-center">
-                        <Lock className="w-5 h-5 text-accent-green" />
-                      </div>
-                      <div>
-                        <p className="text-[9px] uppercase tracking-widest text-white/45">
-                          Ameaças Neutralizadas (3A)
-                        </p>
-                        <p className="text-lg font-bold text-white font-mono">
-                          {stats.threatsNeutralized3Y.toLocaleString('pt-BR')}
-                        </p>
-                      </div>
-                    </div>
-                    <div className="glass-panel p-4 rounded-lg border-accent-red/20 flex items-center gap-4">
-                      <div className="w-10 h-10 rounded bg-accent-red/10 flex items-center justify-center">
-                        <Database className="w-5 h-5 text-accent-red" />
-                      </div>
-                      <div>
-                        <p className="text-[9px] uppercase tracking-widest text-white/45">
-                          Conformidade LGPD &amp; ANP 882
-                        </p>
-                        <p className="text-lg font-bold text-white font-mono">ENFORCED · 0 LEAKS</p>
-                      </div>
-                    </div>
-                  </div>
-
-                  <Terminal
-                    scenario={scenario}
-                    currency={currency}
-                    latestThreat={threats[0]}
-                    onDlpTestExecuted={handleTerminalDlpTest}
-                  />
-                </motion.div>
-              )}
-
-              {activePage === 'map' && (
-                <motion.div
-                  key="map"
-                  initial={{ opacity: 0, scale: 0.98 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  exit={{ opacity: 0, scale: 0.98 }}
-                  className="h-full"
-                >
-                  <ThreatMap
-                    threats={threats}
-                    currency={currency}
-                    onSimulate={handleSimulateThreat}
-                  />
-                </motion.div>
-              )}
-
-              {activePage === 'dlp' && (
-                <motion.div
-                  key="dlp"
-                  initial={{ opacity: 0, y: 16 }}
+                  key="finance"
+                  initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -16 }}
-                  className="space-y-6"
+                  exit={{ opacity: 0, y: -10 }}
+                  className="space-y-5"
                 >
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-                    <div className="glass-panel p-5 rounded-lg border-white/5">
-                      <ShieldCheck className="w-5 h-5 text-accent-cyan mb-3" />
-                      <p className="text-[10px] uppercase tracking-widest text-white/45 mb-1">
-                        Frota XR Protegida
-                      </p>
-                      <p className="text-2xl font-bold text-white font-mono">
-                        {PETROSHIELD_MODEL.telemetryUnitEconomics.xrFleetTotalUnits} Wearables
-                      </p>
-                      <p className="text-[10px] text-accent-cyan font-mono mt-1">
-                        {PETROSHIELD_MODEL.telemetryUnitEconomics.xrSubtotal.monthlyTB} TB/mês
-                        inspecionados
-                      </p>
-                    </div>
-                    <div className="glass-panel p-5 rounded-lg border-white/5">
-                      <Globe className="w-5 h-5 text-accent-green mb-3" />
-                      <p className="text-[10px] uppercase tracking-widest text-white/45 mb-1">
-                        Volume Total XR + OT/SCADA
-                      </p>
-                      <p className="text-2xl font-bold text-white font-mono">
-                        {stats.monthlyThroughputTB} TB/mês
-                      </p>
-                      <p className="text-[10px] text-accent-green font-mono mt-1">
-                        {PETROSHIELD_MODEL.telemetryUnitEconomics.combinedThroughput.annualTB} TB/ano
-                      </p>
-                    </div>
-                    <div className="glass-panel p-5 rounded-lg border-white/5">
-                      <Lock className="w-5 h-5 text-accent-red mb-3" />
-                      <p className="text-[10px] uppercase tracking-widest text-white/45 mb-1">
-                        Vazamentos Não Mascarados
-                      </p>
-                      <p className="text-2xl font-bold text-white font-mono">0 GB</p>
-                      <p className="text-[10px] text-white/50 font-mono mt-1">
-                        90 GB Bacia de Campos mitigados na Camada 3
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* Interactive Live L7 DLP Prompt Sandbox */}
-                  <div className="glass-panel p-6 rounded-lg border-accent-cyan/30 space-y-4">
-                    <div className="flex flex-wrap justify-between items-center gap-3">
-                      <div>
-                        <h3 className="text-xs uppercase tracking-widest text-accent-cyan font-bold flex items-center gap-2">
-                          <EyeOff className="w-4 h-4" /> Sandbox Ao Vivo · Proxy DLP Camada 7
-                        </h3>
-                        <p className="text-[11px] text-white/55 mt-0.5">
-                          Teste a sanitização em tempo real antes do envio para o Enclave Privado de IA:
-                        </p>
-                      </div>
-                      <div className="flex flex-wrap gap-2">
-                        {XR_PROMPT_PRESETS.map((preset) => (
-                          <button
-                            key={preset.id}
-                            onClick={() => handleRunDlpInspection(preset.prompt)}
-                            className="px-2.5 py-1 rounded bg-white/5 hover:bg-accent-cyan/15 border border-white/15 hover:border-accent-cyan/40 text-[10px] font-mono text-white/80 cursor-pointer transition-all"
-                          >
-                            {preset.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div className="flex flex-col md:flex-row gap-3">
-                      <input
-                        type="text"
-                        value={dlpInput}
-                        onChange={(e) => setDlpInput(e.target.value)}
-                        className="flex-1 bg-black/60 border border-white/15 rounded px-4 py-2.5 text-xs font-mono text-white outline-none focus:border-accent-cyan"
-                        placeholder="Digite um comando ou prompt de voz XR..."
-                      />
-                      <button
-                        onClick={() => handleRunDlpInspection(dlpInput)}
-                        className="px-5 py-2.5 rounded bg-accent-cyan/20 hover:bg-accent-cyan/30 border border-accent-cyan/50 text-accent-cyan text-xs font-mono uppercase tracking-widest font-bold cursor-pointer"
-                      >
-                        Inspecionar no Proxy L7
-                      </button>
-                    </div>
-
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      <div className="p-4 rounded bg-accent-red/5 border border-accent-red/25">
-                        <span className="text-[9px] uppercase tracking-widest text-accent-red font-mono block mb-1">
-                          Prompt Bruto (Óculos XR)
-                        </span>
-                        <p className="text-xs font-mono text-white/90 break-words">
-                          {dlpResult.original}
-                        </p>
-                      </div>
-                      <div className="p-4 rounded bg-accent-green/5 border border-accent-green/25">
-                        <div className="flex justify-between items-center mb-1">
-                          <span className="text-[9px] uppercase tracking-widest text-accent-green font-mono">
-                            Saída Sanitizada (Enviada ao Enclave)
-                          </span>
-                          <span className="text-[9px] font-mono text-accent-cyan">
-                            {dlpResult.redactionCount} máscaras ·{' '}
-                            {formatCompactMoney(dlpResult.estimatedExposureSavedBRL, currency)} salvo
-                          </span>
-                        </div>
-                        <p className="text-xs font-mono text-accent-green break-words">
-                          {dlpResult.sanitized}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                    <div className="glass-panel p-6 rounded-lg border-white/5">
-                      <h3 className="text-[11px] uppercase tracking-widest text-accent-cyan mb-4">
-                        Detecção &amp; Sanitização L7 (12 Meses)
-                      </h3>
-                      <ThreatTrendChart scenario={scenario} />
-                    </div>
-                    <div className="glass-panel p-6 rounded-lg border-white/5 space-y-3">
-                      <h3 className="text-[11px] uppercase tracking-widest text-accent-cyan mb-2">
-                        Frota de Wearables XR Monitorada (180 Unidades)
-                      </h3>
-                      {PETROSHIELD_MODEL.telemetryUnitEconomics.xrFleet.map((xr) => (
-                        <div
-                          key={xr.deviceType}
-                          className="p-3.5 rounded bg-white/3 border border-white/10 flex justify-between items-center gap-4"
-                        >
-                          <div>
-                            <p className="text-xs font-bold text-white">
-                              {xr.deviceType}{' '}
-                              <span className="text-accent-cyan font-mono">({xr.units} un.)</span>
-                            </p>
-                            <p className="text-[10px] text-white/55 mt-0.5">{xr.workload}</p>
-                          </div>
-                          <div className="text-right font-mono shrink-0">
-                            <p className="text-xs font-bold text-accent-green">
-                              {xr.monthlyTB} TB/mês
-                            </p>
-                            <p className="text-[9px] text-white/40">{xr.dailyGB} GB/dia</p>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </motion.div>
-              )}
-
-              {activePage === 'profit' && (
-                <motion.div
-                  key="profit"
-                  initial={{ opacity: 0, y: 16 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -16 }}
-                  className="space-y-6"
-                >
-                  {/* 6-KPI Executive Strip */}
-                  <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
+                  {/* 6-KPI Strip */}
+                  <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
                     {[
                       {
                         label: 'TCO 3 Anos',
@@ -666,154 +372,487 @@ export default function App() {
                         accent: 'text-accent-green',
                       },
                       {
-                        label: 'ROI Realizado / Exp.',
+                        label: 'ROI 3A / Exp. Ano 1',
                         value: `${scData.roi3Years}× / ${stats.exposureRoiY1}×`,
-                        sub: '3A TCO vs Exp. Ano 1',
+                        sub: 'Realizado vs Exposição',
                         accent: 'text-accent-cyan',
                       },
                       {
-                        label: 'Payback',
+                        label: 'Payback Base',
                         value: `${scData.paybackMonths} meses`,
                         sub: `${scData.singleIncidentPaybackDays}d em 1 incidente`,
                         accent: 'text-yellow-400',
                       },
                     ].map((kpi) => (
-                      <div key={kpi.label} className="glass-panel p-4 rounded-lg border-white/10">
+                      <div key={kpi.label} className="glass-panel p-3.5 rounded-lg border-white/10">
                         <p className="text-[9px] uppercase tracking-widest text-white/45">
                           {kpi.label}
                         </p>
-                        <p className={cn('text-lg font-bold font-mono mt-1', kpi.accent)}>
+                        <p className={cn('text-base md:text-lg font-bold font-mono mt-1', kpi.accent)}>
                           {kpi.value}
                         </p>
-                        <p className="text-[9px] text-white/45 font-mono mt-1">{kpi.sub}</p>
+                        <p className="text-[9px] text-white/45 font-mono mt-0.5">{kpi.sub}</p>
                       </div>
                     ))}
                   </div>
 
-                  {/* Chart 1: Cumulative Avoided Loss vs TCO vs Legacy SIEM */}
-                  <div className="glass-panel p-6 rounded-lg border-white/5">
-                    <div className="flex flex-wrap justify-between items-center gap-2 mb-4">
-                      <div>
-                        <h3 className="text-xs uppercase tracking-widest text-accent-cyan font-bold">
-                          Curva Diagnóstica &amp; Prognóstica (36 Meses) — Retorno sobre Infraestrutura
-                        </h3>
-                        <p className="text-[10px] text-white/50">
-                          Cruzamento do payback em ~2,3 meses vs custo acumulado AxeGuard e SIEM legado
-                        </p>
+                  {/* Cumulative ROI Curve + Global Breach Benchmark */}
+                  <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
+                    <div className="glass-panel p-5 rounded-lg border-white/5">
+                      <div className="flex flex-wrap justify-between items-center gap-2 mb-3">
+                        <div>
+                          <h2 className="text-xs uppercase tracking-widest text-accent-cyan font-bold">
+                            Curva Diagnóstica &amp; Prognóstica (36 Meses)
+                          </h2>
+                          <p className="text-[10px] text-white/50">
+                            Perdas Evitadas Acumuladas vs TCO PetroShield vs SIEM Legado
+                          </p>
+                        </div>
+                        <span className="text-[10px] font-mono text-accent-green">
+                          Break-even: EAL ≥{' '}
+                          {formatCompactMoney(
+                            PETROSHIELD_MODEL.sensitivity2D.breakevenAnnualEalBRL,
+                            currency
+                          )}
+                          /ano
+                        </span>
                       </div>
-                      <span className="text-[10px] font-mono text-accent-green">
-                        Break-even: EAL ≥{' '}
-                        {formatCompactMoney(
-                          PETROSHIELD_MODEL.sensitivity2D.breakevenAnnualEalBRL,
-                          currency
-                        )}
-                        /ano
-                      </span>
-                    </div>
-                    <CumulativeRoiChart scenario={scenario} currency={currency} />
-                  </div>
-
-                  {/* Charts 2 & 3 */}
-                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                    <div className="glass-panel p-6 rounded-lg border-white/5">
-                      <h3 className="text-[11px] uppercase tracking-widest text-accent-cyan mb-1">
-                        Volume de Dados por Setor Crítico &amp; Frota XR (43,92 TB/mês)
-                      </h3>
-                      <p className="text-[10px] text-white/45 mb-4">
-                        Custo unitário {formatMoney(stats.costPerTbBRL, currency)}/TB (−83,2% vs SIEM
-                        legado)
-                      </p>
-                      <TelemetryCostEfficiencyChart />
+                      <CumulativeRoiChart scenario={scenario} currency={currency} />
                     </div>
 
-                    <div className="glass-panel p-6 rounded-lg border-white/5">
-                      <h3 className="text-[11px] uppercase tracking-widest text-accent-cyan mb-1">
-                        Benchmark Histórico de Breaches vs Investimento Ano 1
-                      </h3>
-                      <p className="text-[10px] text-white/45 mb-4">
-                        Prejuízos reais verificados (Campos, Colonial, Norsk Hydro, SolarWinds, NotPetya)
+                    <div className="glass-panel p-5 rounded-lg border-white/5">
+                      <h2 className="text-xs uppercase tracking-widest text-accent-cyan font-bold mb-1">
+                        Rastro Financeiro Histórico vs Investimento Ano 1
+                      </h2>
+                      <p className="text-[10px] text-white/45 mb-3">
+                        Prejuízos reais verificados (NotPetya, SolarWinds, Norsk Hydro, Campos) vs{' '}
+                        {formatCompactMoney(cost.year1TotalCashOutlayBRL, currency)}
                       </p>
                       <GlobalBreachBenchmarkChart currency={currency} />
+                    </div>
+                  </div>
+
+                  {/* Sensitivity 2D Matrix + Incident Prevention Ledger */}
+                  <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
+                    <div className="glass-panel p-5 rounded-lg border-white/5 overflow-x-auto">
+                      <h3 className="text-[11px] uppercase tracking-widest text-accent-cyan mb-2 font-bold">
+                        Matriz 2D de Sensibilidade (Frequência F × Custo do Incidente C)
+                      </h3>
+                      <table className="w-full text-[10px] font-mono text-left border-collapse">
+                        <thead>
+                          <tr className="border-b border-white/10 text-white/45">
+                            <th className="py-1.5 pr-2">F \ C</th>
+                            {PETROSHIELD_MODEL.sensitivity2D.incidentCostsBRL.map((c) => (
+                              <th key={c} className="py-1.5 px-2 text-right">
+                                {formatCompactMoney(c, currency)}
+                              </th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {PETROSHIELD_MODEL.sensitivity2D.matrix.map((row, idx) => (
+                            <tr key={idx} className="border-b border-white/5">
+                              <td className="py-1.5 pr-2 text-accent-cyan font-bold">
+                                {row[0].f}/ano
+                              </td>
+                              {row.map((cell) => (
+                                <td
+                                  key={`${cell.f}-${cell.cBRL}`}
+                                  className={cn(
+                                    'py-1.5 px-2 text-right font-bold',
+                                    cell.profitable ? 'text-accent-green' : 'text-accent-red'
+                                  )}
+                                >
+                                  {cell.roi3Years}×
+                                </td>
+                              ))}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                      <p className="text-[9px] text-white/50 mt-2">
+                        {PETROSHIELD_MODEL.sensitivity2D.academicNote}
+                      </p>
+                    </div>
+
+                    <div className="glass-panel p-5 rounded-lg border-white/5 space-y-2.5 max-h-[265px] overflow-y-auto scrollbar-hide">
+                      <h3 className="text-[11px] uppercase tracking-widest text-accent-cyan font-bold">
+                        Como Cada Empresa Global Teria Evitado o Ataque
+                      </h3>
+                      {PETROSHIELD_MODEL.historicalBreaches.slice(0, 5).map((b) => (
+                        <div key={b.id} className="p-2.5 rounded bg-white/3 border border-white/10">
+                          <div className="flex justify-between items-center text-[10px]">
+                            <span className="font-bold text-white">
+                              {b.company} ({b.year}) · <span className="text-accent-red">{b.actor}</span>
+                            </span>
+                            <span className="font-mono text-accent-green">{b.costRangeUSDM}</span>
+                          </div>
+                          <p className="text-[10px] text-white/65 mt-1">{b.howPrevented}</p>
+                        </div>
+                      ))}
                     </div>
                   </div>
                 </motion.div>
               )}
 
-              {activePage === 'eval' && (
+              {/* TAB 2: NEGÓCIO, CADEIA DE VALOR & XR */}
+              {activeTab === 'business' && (
                 <motion.div
-                  key="eval"
-                  initial={{ opacity: 0, y: 16 }}
+                  key="business"
+                  initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -16 }}
-                  className="grid grid-cols-1 lg:grid-cols-2 gap-6"
+                  exit={{ opacity: 0, y: -10 }}
+                  className="space-y-5"
                 >
-                  <div className="glass-panel p-6 rounded-lg border-white/5 space-y-5">
-                    <div>
-                      <h3 className="text-[11px] uppercase tracking-widest text-accent-cyan">
-                        Integridade dos Ativos Críticos Petrobras
-                      </h3>
-                      <p className="text-[10px] text-white/45 mt-0.5">
-                        MTTD reduzido de 197 dias (global) / 322 dias (BR) para 12 segundos
-                      </p>
-                    </div>
-                    <div className="space-y-5">
-                      {PETROSHIELD_MODEL.petrobrasAssets.map((asset, i) => (
-                        <div key={asset.id} className="space-y-1.5">
-                          <div className="flex justify-between text-[10px] font-mono">
-                            <span className="text-white/80">
-                              {asset.name} ({asset.xrDevices} XR · {asset.dailyGB} GB/dia)
-                            </span>
-                            <span className="text-accent-green">{asset.baselineHealth}%</span>
-                          </div>
-                          <div className="h-1.5 w-full bg-white/5 rounded-full overflow-hidden">
-                            <motion.div
-                              initial={{ width: 0 }}
-                              animate={{ width: `${asset.baselineHealth}%` }}
-                              transition={{ delay: i * 0.08, duration: 0.7 }}
-                              className="h-full bg-accent-cyan shadow-[0_0_10px_rgba(0,242,255,0.5)]"
-                            />
-                          </div>
+                  {/* Value Chain Logistics Banner */}
+                  <div className="glass-panel p-4 rounded-lg border-accent-cyan/25">
+                    <p className="text-[9px] uppercase tracking-widest text-accent-cyan font-mono mb-2.5">
+                      Cadeia de Valor &amp; Logística End-to-End (Do Fornecedor ao SOC Agêntico)
+                    </p>
+                    <div className="grid grid-cols-2 md:grid-cols-5 gap-2 text-[10px] font-mono">
+                      {[
+                        { step: '1. VPN Terceiros', desc: '10k+ fornecedores · OAuth2 + TPM 2.0' },
+                        { step: '2. Rede IT / OT', desc: 'Campos P-74 · Santos P-93 · REPLAN · REDUC' },
+                        { step: '3. 180 Óculos XR', desc: 'HoloLens 2 · RealWear · Quest 3 · ML2' },
+                        { step: '4. Proxy DLP L7', desc: 'FastAPI + NLP · Mascara em 14ms' },
+                        { step: '5. SOC Agêntico', desc: '6 Agentes LangGraph · Corte em 12s' },
+                      ].map((item, i) => (
+                        <div
+                          key={item.step}
+                          className="p-2.5 rounded bg-white/3 border border-white/10 flex flex-col justify-between"
+                        >
+                          <span className="font-bold text-accent-green flex items-center justify-between">
+                            {item.step}
+                            {i < 4 && <ArrowRight className="w-3 h-3 text-white/30 hidden md:inline" />}
+                          </span>
+                          <span className="text-white/60 text-[9px] mt-1">{item.desc}</span>
                         </div>
                       ))}
                     </div>
+                  </div>
 
-                    <div className="p-4 rounded bg-white/3 border border-white/10 space-y-1.5">
-                      <p className="text-[10px] uppercase tracking-widest text-accent-green font-mono flex items-center gap-1.5">
-                        <CheckCircle2 className="w-3.5 h-3.5" /> Fontes Auditáveis &amp; Transparência TCC
+                  {/* Interactive Live L7 DLP Sandbox */}
+                  <div className="glass-panel p-5 rounded-lg border-accent-cyan/30 space-y-3">
+                    <div className="flex flex-wrap justify-between items-center gap-2">
+                      <h2 className="text-xs uppercase tracking-widest text-accent-cyan font-bold flex items-center gap-2">
+                        <EyeOff className="w-4 h-4" /> Sandbox Ao Vivo · Proxy DLP Camada 7 (Óculos XR)
+                      </h2>
+                      <div className="flex flex-wrap gap-1.5">
+                        {XR_PROMPT_PRESETS.map((preset) => (
+                          <button
+                            key={preset.id}
+                            onClick={() => handleRunDlpInspection(preset.prompt)}
+                            className="px-2.5 py-1 rounded bg-white/5 hover:bg-accent-cyan/15 border border-white/15 text-[10px] font-mono text-white/80 cursor-pointer"
+                          >
+                            {preset.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col md:flex-row gap-2.5">
+                      <input
+                        type="text"
+                        value={dlpInput}
+                        onChange={(e) => setDlpInput(e.target.value)}
+                        className="flex-1 bg-black/60 border border-white/15 rounded px-3.5 py-2 text-xs font-mono text-white outline-none focus:border-accent-cyan"
+                        placeholder="Digite um comando ou prompt de voz XR..."
+                      />
+                      <button
+                        onClick={() => handleRunDlpInspection(dlpInput)}
+                        className="px-4 py-2 rounded bg-accent-cyan/20 hover:bg-accent-cyan/30 border border-accent-cyan/50 text-accent-cyan text-xs font-mono uppercase font-bold cursor-pointer"
+                      >
+                        Inspecionar L7
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      <div className="p-3 rounded bg-accent-red/5 border border-accent-red/25">
+                        <span className="text-[9px] uppercase tracking-widest text-accent-red font-mono block">
+                          Prompt Bruto (Óculos XR)
+                        </span>
+                        <p className="text-xs font-mono text-white/90 mt-1 break-words">
+                          {dlpResult.original}
+                        </p>
+                      </div>
+                      <div className="p-3 rounded bg-accent-green/5 border border-accent-green/25">
+                        <div className="flex justify-between text-[9px] font-mono">
+                          <span className="uppercase tracking-widest text-accent-green">
+                            Saída Sanitizada (Enclave Privado)
+                          </span>
+                          <span className="text-accent-cyan">
+                            {dlpResult.redactionCount} máscaras ·{' '}
+                            {formatCompactMoney(dlpResult.estimatedExposureSavedBRL, currency)} salvo
+                          </span>
+                        </div>
+                        <p className="text-xs font-mono text-accent-green mt-1 break-words">
+                          {dlpResult.sanitized}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Offline Geo Map + Radar + Live Feed */}
+                  <ThreatMap
+                    threats={threats}
+                    currency={currency}
+                    onSimulate={handleSimulateThreat}
+                  />
+
+                  <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+                    <div className="glass-panel p-5 rounded-lg border-white/5">
+                      <div className="flex justify-between items-center mb-3">
+                        <span className="text-[10px] uppercase tracking-widest text-accent-cyan">
+                          Feed de Interceptações
+                        </span>
+                        <button
+                          onClick={handleSimulateThreat}
+                          className="px-2 py-1 rounded bg-accent-red/15 border border-accent-red/40 text-accent-red text-[9px] font-mono uppercase flex items-center gap-1 cursor-pointer"
+                        >
+                          <Play className="w-2.5 h-2.5" /> Simular
+                        </button>
+                      </div>
+                      <div className="space-y-2 max-h-[220px] overflow-y-auto scrollbar-hide">
+                        {threats.slice(0, 5).map((t) => (
+                          <div key={t.id} className="p-2.5 rounded bg-white/3 border border-white/10 text-[10px]">
+                            <div className="flex justify-between font-mono text-white/50">
+                              <span>{t.location}</span>
+                              <span className="text-accent-green">
+                                +{formatCompactMoney(t.exposureSavedBRL, currency)}
+                              </span>
+                            </div>
+                            <p className="text-white/90 font-semibold mt-0.5">{t.type}</p>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="glass-panel rounded-lg border-white/5 overflow-hidden relative min-h-[240px]">
+                      <div className="absolute top-4 left-4 z-10 text-[10px] uppercase tracking-widest text-accent-cyan">
+                        SCADA Defensive Grid
+                      </div>
+                      <Radar />
+                    </div>
+
+                    <div className="glass-panel p-5 rounded-lg border-white/5">
+                      <h3 className="text-[10px] uppercase tracking-widest text-accent-cyan mb-3">
+                        6 Agentes LangGraph (Auditar)
+                      </h3>
+                      <div className="grid grid-cols-2 gap-2">
+                        {agents.map((ag) => (
+                          <button
+                            key={ag.id}
+                            onClick={() => setSelectedAgent(ag)}
+                            className="p-2.5 rounded bg-white/3 border border-white/10 hover:border-accent-cyan/50 text-left cursor-pointer"
+                          >
+                            <div className="flex items-center justify-between">
+                              <Cpu className="w-3.5 h-3.5 text-accent-cyan" />
+                              <span className="text-[8px] font-mono text-accent-green">{ag.latencyMs}ms</span>
+                            </div>
+                            <p className="text-[10px] font-bold text-white font-mono mt-1 truncate">
+                              {ag.label}
+                            </p>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                    <div className="glass-panel p-5 rounded-lg border-white/5">
+                      <h3 className="text-[10px] uppercase tracking-widest text-accent-cyan mb-3">
+                        Integridade SCADA Petrobras (24h)
+                      </h3>
+                      <ScadaHealthChart data={scadaHealth} />
+                    </div>
+                    <Terminal
+                      scenario={scenario}
+                      currency={currency}
+                      latestThreat={threats[0]}
+                      onDlpTestExecuted={handleTerminalDlpTest}
+                    />
+                  </div>
+                </motion.div>
+              )}
+
+              {/* TAB 3: INFRA IT & CONTABILIDADE DE SERVIÇOS */}
+              {activeTab === 'infra' && (
+                <motion.div
+                  key="infra"
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -10 }}
+                  className="space-y-5"
+                >
+                  {/* Unit Economics Header Strip */}
+                  <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                    <div className="glass-panel p-4 rounded-lg border-white/10">
+                      <p className="text-[9px] uppercase tracking-widest text-white/45">
+                        Throughput Monitorado
                       </p>
-                      <p className="text-[10px] text-white/60 leading-relaxed">
-                        Métricas públicas (IBM Cost of a Data Breach, IBM X-Force 62%, Everest/SA
-                        Exploration 90 GB, CISA) separadas explicitamente dos parâmetros econométricos
-                        calculados em <span className="font-mono text-accent-cyan">build_financial_model.py</span>.
+                      <p className="text-xl font-bold text-accent-cyan font-mono mt-1">
+                        {tel.combinedThroughput.monthlyTB} TB/mês
+                      </p>
+                      <p className="text-[9px] text-white/50 font-mono">
+                        {tel.combinedThroughput.annualTB} TB/ano · {tel.combinedThroughput.sustainedMBps} MB/s
+                      </p>
+                    </div>
+                    <div className="glass-panel p-4 rounded-lg border-white/10">
+                      <p className="text-[9px] uppercase tracking-widest text-white/45">
+                        Custo Unitário por TB
+                      </p>
+                      <p className="text-xl font-bold text-accent-green font-mono mt-1">
+                        {formatMoney(tel.unitEconomics.axeguardCostPerTbBRL, currency)}/TB
+                      </p>
+                      <p className="text-[9px] text-accent-green font-mono">
+                        -{tel.unitEconomics.costPerTbReductionPct}% vs SIEM legado
+                      </p>
+                    </div>
+                    <div className="glass-panel p-4 rounded-lg border-white/10">
+                      <p className="text-[9px] uppercase tracking-widest text-white/45">
+                        OPEX Marginal / Óculos XR
+                      </p>
+                      <p className="text-xl font-bold text-white font-mono mt-1">
+                        {formatMoney(tel.unitEconomics.xrDirectMonthlyOpexPerDeviceBRL, currency)}/mês
+                      </p>
+                      <p className="text-[9px] text-white/50 font-mono">
+                        {tel.xrFleetTotalUnits} wearables XR ativos
+                      </p>
+                    </div>
+                    <div className="glass-panel p-4 rounded-lg border-white/10">
+                      <p className="text-[9px] uppercase tracking-widest text-white/45">
+                        Retorno sobre OPEX (3A)
+                      </p>
+                      <p className="text-xl font-bold text-yellow-400 font-mono mt-1">
+                        {scData.avoidedLossPerInfraOpex}×
+                      </p>
+                      <p className="text-[9px] text-white/50 font-mono">
+                        Deploy completo em 90 dias
                       </p>
                     </div>
                   </div>
 
-                  <div className="glass-panel p-6 rounded-lg border-white/5">
-                    <h3 className="text-[11px] uppercase tracking-widest text-accent-cyan mb-4">
-                      6 Agentes LangGraph do SOC Agêntico (Clique para Auditar)
-                    </h3>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                      {agents.map((agent) => (
-                        <div
-                          key={agent.id}
-                          onClick={() => setSelectedAgent(agent)}
-                          className="p-4 rounded-lg bg-white/3 border border-white/10 hover:border-accent-cyan/50 transition-all cursor-pointer group"
-                        >
-                          <div className="flex justify-between items-center mb-1.5">
-                            <Cpu className="w-4 h-4 text-accent-cyan group-hover:scale-110 transition-transform" />
-                            <span className="text-[9px] text-accent-green font-mono font-bold">
-                              {agent.status}
+                  {/* Accounting Tables: Setup Year 0 + Monthly Recurring */}
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                    <div className="glass-panel p-5 rounded-lg border-white/5 space-y-3">
+                      <div className="flex justify-between items-center">
+                        <h2 className="text-xs uppercase tracking-widest text-accent-cyan font-bold">
+                          Contabilidade Setup Ano 0 (Único)
+                        </h2>
+                        <span className="font-mono text-xs font-bold text-white">
+                          {formatMoney(cost.setupYear0BRL, currency)}
+                        </span>
+                      </div>
+                      <div className="space-y-2">
+                        {cost.setupItems.map((item) => (
+                          <div
+                            key={item.id}
+                            className="flex justify-between items-center text-[11px] py-1.5 border-b border-white/5"
+                          >
+                            <span className="text-white/75 pr-3">{item.label}</span>
+                            <span className="font-mono text-accent-cyan shrink-0">
+                              {formatMoney(item.brl, currency)}
                             </span>
                           </div>
-                          <p className="text-xs font-bold text-white font-mono">{agent.label}</p>
-                          <p className="text-[10px] text-white/50 mt-0.5 line-clamp-1">{agent.role}</p>
-                          <div className="flex justify-between text-[9px] text-white/40 font-mono mt-2">
-                            <span>{(agent.score * 100).toFixed(1)}%</span>
-                            <span>{agent.latencyMs} ms</span>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="glass-panel p-5 rounded-lg border-white/5 space-y-3">
+                      <div className="flex justify-between items-center">
+                        <h2 className="text-xs uppercase tracking-widest text-accent-green font-bold">
+                          Contabilidade Mensal OPEX (Ano 1)
+                        </h2>
+                        <span className="font-mono text-xs font-bold text-accent-green">
+                          {formatMoney(cost.recurringMonthlyYear1BRL, currency)}/mês
+                        </span>
+                      </div>
+                      <div className="space-y-2">
+                        {cost.recurringMonthlyItems.map((item) => (
+                          <div
+                            key={item.id}
+                            className="flex justify-between items-center text-[11px] py-1.5 border-b border-white/5"
+                          >
+                            <span className="text-white/75 pr-3">{item.label}</span>
+                            <span className="font-mono text-accent-green shrink-0">
+                              {formatMoney(item.brlPerMonth, currency)}/mês
+                            </span>
                           </div>
-                        </div>
-                      ))}
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Telemetry Breakdown + Throughput vs Neutralization */}
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                    <div className="glass-panel p-5 rounded-lg border-white/5">
+                      <h3 className="text-[11px] uppercase tracking-widest text-accent-cyan mb-3 font-bold">
+                        Volume por Setor Crítico &amp; Frota XR (43,92 TB/mês)
+                      </h3>
+                      <TelemetryCostEfficiencyChart />
+                    </div>
+                    <div className="glass-panel p-5 rounded-lg border-white/5">
+                      <h3 className="text-[11px] uppercase tracking-widest text-accent-cyan mb-3 font-bold">
+                        Telemetria Mensal vs Ameaças Bloqueadas (Ano 1)
+                      </h3>
+                      <OpsThroughputChart scenario={scenario} />
+                    </div>
+                  </div>
+
+                  {/* Competitor Comparison + 90-Day Pilot Roadmap Bridge */}
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                    <div className="glass-panel p-5 rounded-lg border-white/5 overflow-x-auto">
+                      <h3 className="text-[11px] uppercase tracking-widest text-accent-cyan mb-3 font-bold">
+                        Comparativo de Stack Real vs Mercado
+                      </h3>
+                      <table className="w-full text-[10px] font-mono text-left border-collapse">
+                        <thead>
+                          <tr className="border-b border-white/10 text-white/45">
+                            <th className="py-1.5">Alternativa</th>
+                            <th className="py-1.5 text-right">Custo Ano 1</th>
+                            <th className="py-1.5 text-right">Deploy</th>
+                            <th className="py-1.5 pl-3">Diferencial / Lacuna</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {cost.legacyBenchmarks.map((b) => (
+                            <tr
+                              key={b.id}
+                              className={cn(
+                                'border-b border-white/5',
+                                b.id === 'axeguard_enterprise' && 'bg-accent-green/10'
+                              )}
+                            >
+                              <td className="py-2 font-bold text-white">{b.name}</td>
+                              <td className="py-2 text-right text-accent-cyan">
+                                {formatCompactMoney(b.annualCostBRL, currency)}
+                              </td>
+                              <td className="py-2 text-right">{b.deployDays}d</td>
+                              <td className="py-2 pl-3 text-white/65">{b.gap}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    <div className="glass-panel p-5 rounded-lg border-accent-green/25 space-y-3">
+                      <h3 className="text-[11px] uppercase tracking-widest text-accent-green font-bold flex items-center gap-1.5">
+                        <CheckCircle2 className="w-4 h-4" /> Ponte Executiva · Roadmap Piloto 90 Dias
+                      </h3>
+                      <div className="grid grid-cols-2 gap-2.5 text-[10px]">
+                        {[
+                          { phase: 'Dias 01–30 · Diagnóstico', text: 'Threat model P-74/P-93, SBOM XR e baseline MTTD.' },
+                          { phase: 'Dias 31–60 · Setup COTS', text: 'MDM Kiosk, OAuth2+TPM 2.0, Proxy DLP L7 e VNet.' },
+                          { phase: 'Dias 61–75 · Operação', text: '6 Agentes LangGraph ativos e auditoria LGPD/ANP.' },
+                          { phase: 'Dias 76–90 · Escala', text: 'Medição ROI 6,4× e expansão para demais refinarias.' },
+                        ].map((r) => (
+                          <div key={r.phase} className="p-3 rounded bg-white/3 border border-white/10">
+                            <p className="font-bold text-accent-cyan font-mono">{r.phase}</p>
+                            <p className="text-white/70 mt-1">{r.text}</p>
+                          </div>
+                        ))}
+                      </div>
+                      <ThreatTrendChart scenario={scenario} />
                     </div>
                   </div>
                 </motion.div>
