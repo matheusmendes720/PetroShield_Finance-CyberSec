@@ -15,8 +15,10 @@ import {
   Server,
   ArrowRight,
   CheckCircle2,
+  BarChart3,
 } from 'lucide-react';
 import { Terminal } from './components/Terminal';
+import { ExecutiveBI } from './components/ExecutiveBI';
 import {
   ThreatTrendChart,
   ScadaHealthChart,
@@ -54,7 +56,7 @@ import {
   type VendorRecord,
 } from './lib/dataService';
 
-export type CtoTab = 'finance' | 'business' | 'infra';
+export type CtoTab = 'finance' | 'business' | 'infra' | 'bi';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<CtoTab>('finance');
@@ -210,6 +212,7 @@ export default function App() {
             <TabBtn id="finance" label="1. Financeira & Perdas" icon={TrendingUp} />
             <TabBtn id="business" label="2. Negócio, Cadeia & XR" icon={Layers} />
             <TabBtn id="infra" label="3. Infra IT & Contabilidade" icon={Server} />
+            <TabBtn id="bi" label="4. Executive BI & What-If" icon={BarChart3} />
           </nav>
 
           {/* Scenario & Currency Controls */}
@@ -855,6 +858,22 @@ export default function App() {
                       <ThreatTrendChart scenario={scenario} />
                     </div>
                   </div>
+                </motion.div>
+              )}
+
+              {/* TAB 4: EXECUTIVE BI & RISK-FINANCE ANALYTICS */}
+              {activeTab === 'bi' && (
+                <motion.div
+                  key="bi"
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -10 }}
+                >
+                  <ExecutiveBI
+                    currency={currency}
+                    engineMode={engineMode}
+                    refreshTrigger={extraBlockedCount}
+                  />
                 </motion.div>
               )}
             </AnimatePresence>

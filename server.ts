@@ -206,6 +206,186 @@ async function startServer() {
     res.json(logs);
   });
 
+  app.get("/api/bi/executive-summary", async (_req, res) => {
+    const ASSET_DAILY_REVENUE_BRL: Record<string, number> = {
+      FPSO_P93: 28_500_000,
+      "P-93": 24_000_000,
+      REPLAN: 32_000_000,
+      REDUC: 19_500_000,
+      "P-74": 26_000_000,
+    };
+
+    const REDACTION_UNIT_VALUE_BRL: Record<string, { label: string; mitre: string; unitValueBRL: number }> = {
+      "[COMANDO_OT_BLOQUEADO]": { label: "OT / SCADA Command Interception", mitre: "T0831", unitValueBRL: 4_850_000 },
+      "[CREDENCIAL_BLOQUEADA]": { label: "Privileged Credential Redaction", mitre: "T1078", unitValueBRL: 2_150_000 },
+      "[ATIVO_RESTRITO]": { label: "Restricted Reservoir / Asset Data DLP", mitre: "T1213", unitValueBRL: 920_000 },
+    };
+
+    const financialParameters = {
+      fxUsdToBrl: 5.0,
+      waccPct: 12.0,
+      tco3YearBRL: 32_400_000,
+      initialCapexBRL: 7_200_000,
+      annualOpexBRL: 8_400_000,
+      baselineBreachProbPct: 28.0,
+      baselineAnnualAvoidedBRL: 74_500_000,
+    };
+
+    try {
+      const [logs, devices, vendors] = await Promise.all([
+        prisma.promptAuditLog.findMany({ include: { device: true } }),
+        prisma.xrDevice.findMany({ include: { auditLogs: true, vendor: true } }),
+        prisma.vendor.findMany({ include: { xrDevices: { include: { auditLogs: true } } } }),
+      ]);
+
+      // 1. Profit-Protected Attribution by redaction token & MITRE technique
+      const attributionCounts: Record<string, { count: number; mitreTechniques: Set<string> }> = {
+        "[COMANDO_OT_BLOQUEADO]": { count: 0, mitreTechniques: new Set(["T0831"]) },
+        "[CREDENCIAL_BLOQUEADA]": { count: 0, mitreTechniques: new Set(["T1078"]) },
+        "[ATIVO_RESTRITO]": { count: 0, mitreTechniques: new Set(["T1213"]) },
+      };
+
+      for (const log of logs) {
+        const sanitized = log.sanitizedQuery || "";
+        for (const token of Object.keys(attributionCounts)) {
+          if (sanitized.includes(token)) {
+            attributionCounts[token].count += Math.max(1, log.redactionCount || 1);
+            if (log.mitreTechnique) {
+              attributionCounts[token].mitreTechniques.add(log.mitreTechnique);
+            }
+          }
+        }
+      }
+
+      const profitProtectedAttribution = Object.entries(REDACTION_UNIT_VALUE_BRL).map(([token, meta]) => {
+        const entry = attributionCounts[token];
+        const count = entry ? entry.count : 0;
+        const totalAvoidedBRL = count * meta.unitValueBRL;
+        return {
+          token,
+          label: meta.label,
+          mitreTechniques: entry ? Array.from(entry.mitreTechniques) : [meta.mitre],
+          eventCount: count,
+          unitValueBRL: meta.unitValueBRL,
+          totalAvoidedBRL,
+        };
+      });
+
+      const liveAvoidedTotalBRL = profitProtectedAttribution.reduce((acc, item) => acc + item.totalAvoidedBRL, 0);
+
+      // 2. Asset-Level Risk Concentration (XrDevice + PromptAuditLog + Daily Revenue Criticality)
+      const zoneMap = new Map<
+        string,
+        {
+          facilityZone: string;
+          deviceCount: number;
+          incidentFrequency: number;
+          dailyRevenueAtRiskBRL: number;
+          threatScoreSum: number;
+          threatScoreCount: number;
+          compromisedDevices: number;
+        }
+      >();
+
+      for (const dev of devices) {
+        const zone = dev.facilityZone || "FPSO_P93";
+        const existing = zoneMap.get(zone) || {
+          facilityZone: zone,
+          deviceCount: 0,
+          incidentFrequency: 0,
+          dailyRevenueAtRiskBRL: ASSET_DAILY_REVENUE_BRL[zone] ?? 18_000_000,
+          threatScoreSum: 0,
+          threatScoreCount: 0,
+          compromisedDevices: 0,
+        };
+        existing.deviceCount += 1;
+        if (dev.mdmStatus === "compromised") {
+          existing.compromisedDevices += 1;
+        }
+        const devLogs = dev.auditLogs || [];
+        existing.incidentFrequency += devLogs.length;
+        for (const l of devLogs) {
+          existing.threatScoreSum += l.threatScore || 0;
+          existing.threatScoreCount += 1;
+        }
+        zoneMap.set(zone, existing);
+      }
+
+      const assetRiskConcentration = Array.from(zoneMap.values()).map((z) => {
+        const avgThreatScore = z.threatScoreCount > 0 ? Number((z.threatScoreSum / z.threatScoreCount).toFixed(2)) : 0.35;
+        const riskFactor = Math.min(1, avgThreatScore + z.compromisedDevices * 0.15);
+        return {
+          facilityZone: z.facilityZone,
+          deviceCount: z.deviceCount,
+          incidentFrequency: z.incidentFrequency,
+          dailyRevenueAtRiskBRL: z.dailyRevenueAtRiskBRL,
+          dailyRevenueAtRiskM: Number((z.dailyRevenueAtRiskBRL / 1_000_000).toFixed(2)),
+          avgThreatScore,
+          compromisedDevices: z.compromisedDevices,
+          exposureScore: Number((z.incidentFrequency * (z.dailyRevenueAtRiskBRL / 1_000_000) * riskFactor).toFixed(1)),
+        };
+      });
+
+      // 3. Vendor Compliance & Risk-Adjusted Exposure Scorecard
+      const vendorScorecard = vendors.map((v) => {
+        const vDevices = v.xrDevices || [];
+        const totalDevices = vDevices.length;
+        const compliantDevices = vDevices.filter((d) => d.mdmStatus === "kiosk" || d.mdmStatus === "enrolled").length;
+        const mdmCompliancePct = totalDevices > 0 ? Math.round((compliantDevices / totalDevices) * 100) : 100;
+        const dlpViolations = vDevices.reduce(
+          (sum, d) => sum + (d.auditLogs ? d.auditLogs.filter((l) => l.leakPrevented).length : 0),
+          0
+        );
+        const nonCompliancePenalty = (100 - mdmCompliancePct) / 100;
+        const exposureAtRiskBRL = Math.round(
+          v.contractValue * (v.riskScore / 100) * (0.015 + nonCompliancePenalty * 0.04) + dlpViolations * 1_450_000
+        );
+
+        return {
+          id: v.id,
+          name: v.name,
+          accessLevel: v.accessLevel,
+          riskScore: v.riskScore,
+          riskLevel: v.riskLevel,
+          contractValue: v.contractValue,
+          deviceCount: totalDevices,
+          mdmCompliancePct,
+          dlpViolations,
+          exposureAtRiskBRL,
+          isSuspended: v.isSuspended,
+        };
+      });
+
+      // 4. 36-Month Cumulative Avoided Loss vs TCO baseline series (augmented by live telemetry)
+      const monthlyAvoidedBase = (financialParameters.baselineAnnualAvoidedBRL + liveAvoidedTotalBRL * 0.25) / 12;
+      const monthlyOpex = financialParameters.annualOpexBRL / 12;
+      const cumulativePaybackSeries = Array.from({ length: 12 }, (_, idx) => {
+        const month = (idx + 1) * 3;
+        return {
+          month,
+          label: `M${month.toString().padStart(2, "0")}`,
+          cumulativeAvoidedBRL: Math.round(monthlyAvoidedBase * month),
+          cumulativeTcoBRL: Math.round(financialParameters.initialCapexBRL + monthlyOpex * month),
+        };
+      });
+
+      res.json({
+        generatedAt: new Date().toISOString(),
+        source: "live-prisma",
+        liveAuditLogCount: logs.length,
+        liveAvoidedTotalBRL,
+        profitProtectedAttribution,
+        assetRiskConcentration,
+        vendorScorecard,
+        cumulativePaybackSeries,
+        financialParameters,
+      });
+    } catch (err) {
+      console.error("Error in /api/bi/executive-summary:", err);
+      res.status(500).json({ error: "Failed to compute executive BI summary" });
+    }
+  });
+
   app.get("/api/charts/scada-health", (req, res) => {
     const assets = ["FPSO_P93", "REPLAN", "REDUC", "P-93"];
     const hours = Array.from({ length: 24 }, (_, i) => {
